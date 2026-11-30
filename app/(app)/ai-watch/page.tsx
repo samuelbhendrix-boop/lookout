@@ -120,8 +120,10 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
         {d.leftOut && <p className="text-xs text-stone-500">Left out: {d.leftOut}</p>}
       </section>
 
+      {d.partial && <div className="card border-accent bg-accent-soft p-4 text-sm text-ink">This issue is incomplete: the regulation tracker, model guide and ideas weren&apos;t written because the AI service stopped accepting requests partway through. They will be added automatically from the research already done, or an admin can use “Rewrite this issue”.</div>}
+
       {/* Regulation */}
-      <section className="space-y-3">
+      {!d.partial && <section className="space-y-3">
         <H sub="Rules, bills, bulletins and enforcement on AI that touch commercial health insurance, in our four states first.">Regulation</H>
         <div className="card divide-y divide-stone-100">
           {JURISDICTIONS.map((j) => {
@@ -142,10 +144,10 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
             );
           })}
         </div>
-      </section>
+      </section>}
 
       {/* Models */}
-      <section className="space-y-3">
+      {!d.partial && <section className="space-y-3">
         <H sub={d.modelNote ?? undefined}>Which model for which job, in Copilot</H>
         {d.modelGuide.length > 0 && (
           <div className="card overflow-x-auto">
@@ -169,7 +171,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
           </div>
         ) : <p className="card p-4 text-sm text-stone-500">No benchmark scores could be sourced this month. Scores are only shown when the research found them on a page it can link to.</p>}
         <p className="text-xs text-stone-500">Scores are copied as published and are not comparable across benchmarks. Coding benchmarks are left out for this audience. A dash means no score was found for that model.</p>
-      </section>
+      </section>}
 
       {/* Ideas */}
       {d.ideas.length > 0 && (
