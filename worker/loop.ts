@@ -17,6 +17,7 @@ import { ensureRecommendedSources } from "../lib/recommended-sources";
 import { maybeDiscover } from "../lib/marketdata/discover";
 import { maybeRefreshMarketing } from "../lib/marketing/run";
 import { maybeRefreshStrategies } from "../lib/strategy";
+import { maybeBuildAiBriefing } from "../lib/aibriefing";
 import { maybeRefreshAiNews } from "../lib/ainews";
 import { ensureLogos } from "../lib/logos";
 import { applyNewsScope } from "../lib/signals";
@@ -56,6 +57,8 @@ async function schedule() {
     void maybeRefreshMarketing(log).catch((e) => log(`marketing refresh failed: ${(e as Error).message}`));
     // Competitor strategy reads: written from the marketing read, filings and numbers; refreshed weekly at most.
     void maybeRefreshStrategies(log).catch((e) => log(`strategy refresh failed: ${(e as Error).message}`));
+    // The monthly AI briefing: researched and published by the agent on its own.
+    void maybeBuildAiBriefing(log).catch((e) => log(`ai briefing failed: ${(e as Error).message}`));
     void ensureLogos(log).catch((e) => log(`logo fetch failed: ${(e as Error).message}`));
     void maybeRefreshAiNews(log).catch((e) => log(`ai watch failed: ${(e as Error).message}`));
   }

@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "crypto";
 import { db } from "@/lib/db";
 import { decode, facts } from "@/lib/explore";
 import { SITES } from "@/lib/marketing/sites";
+import { STAGES, aiBriefing, monthLabel } from "@/lib/aibriefing";
 
 /**
  * The monthly pack: the site's headline tables as one Excel workbook, built for an assistant (Microsoft 365 Copilot
@@ -89,6 +90,9 @@ export async function buildPack(workspaceId: string): Promise<{ buffer: Buffer; 
   const strs = (j: unknown) => (Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []);
   const rewordedRows = reworded.map((v): Cell[] => [v.replacedAt, SITES.find((x) => x.key === v.site)?.label ?? v.site, v.title, v.kind === "pdf" ? "Document" : "Web page", strs(v.added).slice(0, 12).join(" | ").slice(0, 6000) || null, strs(v.removed).slice(0, 12).join(" | ").slice(0, 6000) || null, v.url]);
 
+  const ai = await aiBriefing().catch(() => null);
+  const aiRows = (ai?.issue.signals ?? []).map((x): Cell[] => [x.stream[0].toUpperCase() + x.stream.slice(1), STAGES.find((st) => st.key === x.stage)?.label ?? x.stage, x.signal, x.soWhat, x.horizon, x.action[0].toUpperCase() + x.action.slice(1), x.actionNote ?? null, x.date ?? null, x.sourceUrl]);
+
   const tabs: Tab[] = [
     { name: "Carrier overview", holds: "Every carrier on one row per state and segment, with the latest figure from each source side by side.", source: ovF.notes[0],
       cols: [{ h: "State", w: 8 }, { h: "Segment", w: 14 }, { h: "Carrier", w: 36 }, { h: "Is us", w: 8 }, { h: "Fully insured members", fmt: "int" }, { h: "Premium per member per month", fmt: "usd" }, { h: "Loss ratio", fmt: "pct" }, { h: "Self-funded members", fmt: "int" }, { h: "Employer accounts", fmt: "int" }, { h: "Employer premium per person per month", fmt: "usd" }, { h: "Plans filed", fmt: "int" }, { h: "Members in filed plans", fmt: "int" }, { h: "Filed rate change", fmt: "pct" }], rows: latest },
@@ -104,6 +108,8 @@ export async function buildPack(workspaceId: string): Promise<{ buffer: Buffer; 
       cols: [{ h: "Tracking number", w: 22 }, { h: "State", w: 8 }, { h: "Company", w: 40 }, { h: "Market", w: 14 }, { h: "Plan year", w: 10 }, { h: "Filing type", w: 30 }, { h: "Status", w: 24 }, { h: "Submitted", fmt: "date" }, { h: "New product", w: 12 }, { h: "Takeaway", w: 80 }, { h: "Key points", w: 120 }], rows: filingRows },
     { name: "AI watch", holds: `AI industry news from the last ${WINDOW_DAYS} days that matters to health insurers, with why it matters.`, source: "News searches read and tagged by AI. Impact: High changes payer economics, operations or compliance; Notable is worth knowing; Background is context.",
       cols: [{ h: "Published", fmt: "date" }, { h: "Headline", w: 80 }, { h: "Outlet", w: 24 }, { h: "Category", w: 26 }, { h: "Impact", w: 12 }, { h: "Why it matters", w: 100 }, { h: "Link", w: 50 }], rows: newsRows },
+    { name: "AI briefing", holds: `The signal log from the ${ai ? monthLabel(ai.month) : "latest"} AI briefing: what happened in AI, what it means for a regional commercial carrier, how soon it matters and the suggested action.`, source: "Written by an AI agent from screened AI news and its own web research, published without human review. Every row links its source.",
+      cols: [{ h: "Stream", w: 14 }, { h: "Value-chain stage", w: 24 }, { h: "Signal", w: 90 }, { h: "So what for us", w: 100 }, { h: "Horizon", w: 12 }, { h: "Action", w: 10 }, { h: "Next step", w: 40 }, { h: "Date", w: 12 }, { h: "Link", w: 50 }], rows: aiRows },
     { name: "Changes this month", holds: `Market changes Payersight detected in the last ${WINDOW_DAYS} days: accounts won and lost, rate filings, negotiated-rate changes and network changes.`, source: "Detected by comparing each month's filings and price files with the month before. A higher importance number means a bigger change. Rate filings are dated by the day the new rates take effect, so some dates are in the future.",
       cols: [{ h: "Date", fmt: "date" }, { h: "Type", w: 18 }, { h: "Carrier", w: 36 }, { h: "State", w: 8 }, { h: "What happened", w: 80 }, { h: "Detail", w: 120 }, { h: "Importance", w: 12 }], rows: eventRows },
     { name: "Website changes", holds: `Carrier marketing pages and brochures whose wording changed in the last ${WINDOW_DAYS} days, with the lines added and removed.`, source: "Monthly read of each carrier's public commercial product pages and documents. Pages behind a broker or employer login are not read.",

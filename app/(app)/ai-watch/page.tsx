@@ -1,104 +1,204 @@
-import { Suspense } from "react";
+import Link from "next/link";
 import { db } from "@/lib/db";
-import { getSession } from "@/lib/auth";
-import { matchCompetitor } from "@/lib/match";
-import { AI_CATEGORIES, aiBrief } from "@/lib/ainews";
-import { FilterBar } from "@/components/FilterBar";
-import { CompanyLogo } from "@/components/CompanyLogo";
+import { getSession, hasRole } from "@/lib/auth";
+import { JURISDICTIONS, STAGES, aiBriefing, isBuildingBriefing, monthLabel, type AiIssue } from "@/lib/aibriefing";
+import { RebuildBriefing } from "@/components/RebuildBriefing";
+import { CopyText } from "@/components/CopyText";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "AI watch" };
+export const metadata = { title: "AI briefing" };
 
-const TONE: Record<string, string> = {
-  "Payers using AI": "bg-sky-50 text-sky-800", "Prior auth & claims": "bg-amber-50 text-amber-800", "Regulation & policy": "bg-violet-50 text-violet-800",
-  "Providers & care delivery": "bg-teal-50 text-teal-800", "Vendors & deals": "bg-stone-100 text-stone-700", "Frontier labs & platforms": "bg-rose-50 text-rose-800",
-};
-const day = (d: Date | null) => (d ? d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
-const IMPACT = ["", "Background", "Notable", "High"];
+type Sig = AiIssue["signals"][number];
+const ACTION: Record<Sig["action"], string> = { act: "bg-ink text-white", pilot: "bg-accent text-ink", watch: "bg-stone-200 text-stone-700" };
+const STREAM: Record<Sig["stream"], string> = { competitor: "Competitor", regulation: "Regulation", capability: "Capability", vendor: "Vendor" };
+const STATE: Record<(typeof JURISDICTIONS)[number], string> = { MA: "Massachusetts", NH: "New Hampshire", RI: "Rhode Island", ME: "Maine", Federal: "Federal and national" };
+const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "source"; } };
+function Badge({ a }: { a: Sig["action"] }) { return <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${ACTION[a]}`}>{a}</span>; }
+function Src({ url, name }: { url: string; name?: string | null }) { return <a href={url} target="_blank" rel="noreferrer" className="whitespace-nowrap text-xs text-stone-500 underline decoration-stone-300 hover:text-stone-900">{(name || host(url)).slice(0, 40)}</a>; }
+function H({ children, sub }: { children: React.ReactNode; sub?: React.ReactNode }) { return <div><h2 className="text-lg font-semibold tracking-tight">{children}</h2>{sub && <p className="text-sm text-stone-500">{sub}</p>}</div>; }
 
-export default async function AiWatchPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+/** The monthly AI briefing: what changed in AI outside the company that should change what a commercial team does. */
+export default async function AiBriefingPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
-  const session = await getSession();
-  const days = Number(sp.days) || 30;
-  const minImpact = sp.impact ? Number(sp.impact) : 2;
-  const since = new Date(Date.now() - days * 864e5);
-  const [all, comps, pending] = await Promise.all([
-    db.aiNews.findMany({ where: { relevant: true, OR: [{ publishedAt: { gte: since } }, { publishedAt: null, createdAt: { gte: since } }] }, orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }], take: 600 }),
-    session ? db.competitor.findMany({ where: { workspaceId: session.workspaceId }, select: { id: true, name: true, aliases: true } }) : [],
-    db.aiNews.count({ where: { judged: false } }),
-  ]);
-  const items = all.map((n) => { const cid = matchCompetitor(`${n.title} ${n.companies.join(" ")}`, comps); return { ...n, comp: cid ? comps.find((c) => c.id === cid) ?? null : null }; });
-  const rows = items.filter((n) => (n.impact ?? 1) >= minImpact && (!sp.category || n.category === sp.category) && (!sp.competitor || n.comp?.id === sp.competitor));
-  const brief = await aiBrief(items.filter((n) => Date.now() - (n.publishedAt ?? n.createdAt).getTime() < 14 * 864e5).sort((a, b) => (b.impact ?? 0) - (a.impact ?? 0))).catch(() => null);
-  const byId = new Map(items.map((n) => [n.id, n]));
-  const counts = AI_CATEGORIES.map((c) => [c, new Set(items.filter((n) => n.category === c && (n.impact ?? 1) >= minImpact).map((n) => n.story?.toLowerCase() ?? n.id)).size] as const);
-  const catLink = (c: string) => { const q = new URLSearchParams(Object.entries(sp).filter(([, v]) => v) as Array<[string, string]>); if (sp.category === c) q.delete("category"); else q.set("category", c); return `?${q}`; };
-  // Several outlets' versions of one event show as one entry (the judge labels each headline with its underlying story).
-  const byStory = new Map<string, typeof rows>();
-  for (const n of rows) { const k = n.story?.toLowerCase() ?? n.id; (byStory.get(k) ?? byStory.set(k, []).get(k)!).push(n); }
-  const leads = [...byStory.values()].map((ns) => { const lead = [...ns].sort((a, b) => (b.impact ?? 0) - (a.impact ?? 0) || (b.why ? 1 : 0) - (a.why ? 1 : 0))[0]; return { ...lead, more: ns.filter((x) => x !== lead), latest: new Date(Math.max(...ns.map((x) => (x.publishedAt ?? x.createdAt).getTime()))) }; }).sort((a, b) => b.latest.getTime() - a.latest.getTime());
-  const groups = new Map<string, typeof leads>();
-  for (const n of leads) { const k = n.latest.toISOString().slice(0, 10); (groups.get(k) ?? groups.set(k, []).get(k)!).push(n); }
-
+  const session = (await getSession())!;
+  const [months, cur] = await Promise.all([db.aiBriefing.findMany({ orderBy: { month: "desc" }, select: { month: true } }), aiBriefing(sp.m)]);
+  const admin = hasRole(session.role, "ADMIN");
+  const writing = isBuildingBriefing();
+  if (!cur) {
+    return (
+      <div className="max-w-3xl space-y-4">
+        <h1 className="h1">AI briefing</h1>
+        <div className="card space-y-3 p-5 text-sm text-stone-600">
+          <p>{writing ? "The first issue is being researched and written now. It takes several minutes; this page will show it when it's done." : "No issue has been published yet. The agent writes one each month on its own from the AI news it has screened and its own web research."}</p>
+          <div className="flex flex-wrap items-center gap-3"><Link href="/ai-watch/feed" className="underline">See all AI signals</Link>{admin && <RebuildBriefing has={false} writing={writing} />}</div>
+        </div>
+      </div>
+    );
+  }
+  const { issue: d, month } = cur;
+  const order: Sig["stream"][] = ["competitor", "regulation", "capability", "vendor"];
+  const signals = d.signals.map((x, i) => ({ ...x, id: `s${i + 1}` })).sort((a, b) => order.indexOf(a.stream) - order.indexOf(b.stream));
+  const at = (k: string) => signals.filter((x) => x.stage === k);
+  const primary = STAGES.filter((x) => x.primary), support = STAGES.filter((x) => !x.primary);
+  const busiest = [...STAGES].map((x) => ({ x, n: at(x.key).length })).sort((a, b) => b.n - a.n)[0];
+  const models = [...new Set(d.benchmarks.flatMap((b) => b.scores.map((x) => x.model)))].slice(0, 6);
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="h1">AI watch</h1>
-        <p className="text-sm text-stone-500">AI-industry developments that bear on health insurance: payers&apos; own AI, prior auth and claims, rules, provider-side AI, vendors and the big labs. Collected every few hours and screened for relevance.</p>
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">AI briefing</p>
+          <h1 className="h1">{monthLabel(month)}</h1>
+          <p className="max-w-3xl text-sm text-stone-500">What changed in AI outside the company that should change what a commercial team does. Researched and written by AI on {cur.generatedAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} and published without human review: check the source before acting on anything here.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {months.length > 1 && months.map((m) => <Link key={m.month} href={`/ai-watch?m=${m.month}`} className={`rounded-md px-2.5 py-1.5 ${m.month === month ? "bg-ink text-white" : "border border-stone-300 text-stone-700 hover:bg-stone-50"}`}>{monthLabel(m.month).replace(/ (\d{4})$/, " $1")}</Link>)}
+          {admin && month === months[0]?.month && <RebuildBriefing has writing={writing} />}
+        </div>
       </div>
 
-      {brief && brief.points.length > 0 && (
-        <div className="card p-4">
-          <div className="mb-2 font-mono text-[10px] uppercase tracking-wide text-stone-500">What matters this fortnight</div>
-          <ul className="space-y-2 text-sm">
-            {brief.points.map((p, i) => (
-              <li key={i} className="flex gap-2"><span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-stone-900" />
-                <div><div>{p.text}</div>{p.ids.length > 0 && <div className="mt-0.5 flex flex-wrap gap-x-3 text-[11px] text-stone-500">{p.ids.map((id) => byId.get(id)).filter(Boolean).slice(0, 3).map((n) => <a key={n!.id} href={n!.url} target="_blank" rel="noreferrer" className="max-w-[28rem] truncate hover:underline">↗ {n!.title}</a>)}</div>}</div>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-[10px] text-stone-400">Written by {brief.model} from the stories below; check the source before quoting.</p>
-        </div>
+      {/* Bottom line */}
+      {d.bottomLine.length > 0 && (
+        <section className="grid gap-4 md:grid-cols-3">
+          {d.bottomLine.slice(0, 3).map((b, i) => (
+            <div key={i} className="card p-5">
+              <div className="mb-2 flex h-7 w-7 items-center justify-center rounded-full bg-accent text-sm font-semibold text-ink">{i + 1}</div>
+              <h2 className="font-semibold leading-snug">{b.title}</h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-stone-700">{b.text}</p>
+            </div>
+          ))}
+        </section>
       )}
 
-      <div className="flex flex-wrap gap-1.5 text-[11px]">
-        {counts.map(([c, n]) => <a key={c} href={catLink(c)} className={`rounded px-2 py-1 ${TONE[c]} ${sp.category === c ? "ring-1 ring-stone-900" : ""} ${n ? "" : "opacity-40"}`}>{c} <span className="tabular-nums">{n}</span></a>)}
-      </div>
-
-      <Suspense>
-        <FilterBar filters={[
-          { key: "impact", label: "Impact", options: [{ value: "3", label: "High only" }, { value: "1", label: "Everything relevant" }] },
-          { key: "days", label: "Window", options: [{ value: "7", label: "7 days" }, { value: "90", label: "90 days" }, { value: "365", label: "12 months" }] },
-          { key: "category", label: "Category", options: AI_CATEGORIES.map((c) => ({ value: c, label: c })) },
-          { key: "competitor", label: "Mentions", options: comps.filter((c) => items.some((n) => n.comp?.id === c.id)).map((c) => ({ value: c.id, label: c.name })) },
-        ]} />
-      </Suspense>
-
-      <div className="space-y-4">
-        {[...groups].map(([d, ns]) => (
-          <section key={d}>
-            <h2 className="mb-1 font-mono text-[10px] uppercase tracking-wide text-stone-500">{day(new Date(d + "T12:00:00Z"))}</h2>
-            <div className="card divide-y divide-stone-100">
-              {ns.map((n) => (
-                <div key={n.id} className="flex gap-3 px-4 py-2.5">
-                  <span title={`Impact: ${IMPACT[n.impact ?? 1]}`} className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.impact === 3 ? "bg-red-500" : n.impact === 2 ? "bg-amber-400" : "bg-stone-300"}`} />
-                  <div className="min-w-0 flex-1">
-                    <a href={n.url} target="_blank" rel="noreferrer" className="text-sm font-medium leading-snug hover:underline">{n.title}</a>
-                    {n.why && <div className="text-xs text-stone-600">{n.why}</div>}
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-stone-500">
-                      {n.category && <span className={`rounded px-1.5 py-0.5 ${TONE[n.category] ?? "bg-stone-100"}`}>{n.category}</span>}
-                      {n.comp && <span className="inline-flex items-center gap-1 rounded bg-stone-100 px-1.5 py-0.5 text-stone-700"><CompanyLogo id={n.comp.id} name={n.comp.name} size={11} />{n.comp.name}</span>}
-                      {n.outlet && <span>{n.outlet}</span>}
-                      {n.more.length > 0 && <details className="inline"><summary className="cursor-pointer list-none text-stone-500 hover:text-stone-800">+{n.more.length} more coverage</summary><ul className="mt-1 space-y-0.5">{n.more.slice(0, 12).map((m) => <li key={m.id}><a href={m.url} target="_blank" rel="noreferrer" className="hover:underline">{m.title}</a>{m.outlet ? <span className="text-stone-400"> · {m.outlet}</span> : null}</li>)}</ul></details>}
-                    </div>
-                  </div>
+      {/* Value chain */}
+      <section className="space-y-3">
+        <H sub={`${d.cleared} signals cleared the filter from about ${d.reviewed} stories and pages reviewed.${busiest.n > 1 ? ` Most land on ${busiest.x.label.toLowerCase()}.` : ""}`}>Signals by value-chain stage</H>
+        <div className="card overflow-x-auto p-4">
+          <div className="grid min-w-[760px] grid-cols-5 gap-2">
+            {primary.map((st) => {
+              const xs = at(st.key);
+              return (
+                <div key={st.key} className="flex flex-col gap-2">
+                  <div className={`rounded-md px-3 py-2.5 ${xs.length ? "bg-ink text-white" : "bg-stone-100 text-stone-500"}`}><div className="text-sm font-semibold leading-tight">{st.label}</div><div className="text-xs opacity-80">{xs.length} {xs.length === 1 ? "signal" : "signals"}</div></div>
+                  {xs.map((x) => <a key={x.id} href={`#${x.id}`} className="block rounded-md border border-stone-200 p-2.5 hover:border-stone-400"><Badge a={x.action} /><div className="mt-1 text-sm leading-snug">{x.short}</div></a>)}
+                  {!xs.length && <div className="rounded-md border border-dashed border-stone-200 p-2.5 text-xs text-stone-400">No signals this month</div>}
                 </div>
-              ))}
+              );
+            })}
+          </div>
+          <div className="mt-4 min-w-[760px] border-t border-stone-100 pt-3">
+            <div className="mb-2 text-xs font-semibold text-stone-500">Support activities</div>
+            <div className="grid grid-cols-3 gap-2">
+              {support.map((st) => { const xs = at(st.key); return (
+                <div key={st.key} className="text-sm"><span className="font-medium">{st.label}</span> <span className="text-stone-500">({xs.length})</span>
+                  {xs.map((x) => <a key={x.id} href={`#${x.id}`} className="mt-1 flex items-start gap-2 hover:underline"><Badge a={x.action} /><span className="leading-snug">{x.short}</span></a>)}
+                </div>); })}
             </div>
-          </section>
-        ))}
-        {!rows.length && <p className="card px-4 py-6 text-sm text-stone-500">{all.length ? "Nothing matches these filters." : pending ? `Screening ${pending} stories now; check back in a few minutes.` : "Collecting stories; the first batch arrives within a few minutes of the worker starting."}</p>}
-      </div>
+          </div>
+          <p className="mt-3 text-xs text-stone-500">A blank stage may mean nothing happened, or that this month&apos;s research didn&apos;t reach it.</p>
+        </div>
+      </section>
+
+      {/* Signal log */}
+      <section className="space-y-3">
+        <H sub="Each one with what it means for a regional commercial carrier, how soon it matters and what to do.">Signal log</H>
+        <div className="card overflow-x-auto">
+          <table data-static className="w-full min-w-[820px] text-sm">
+            <thead><tr className="border-b border-stone-200 text-left text-xs text-stone-500"><th className="px-4 py-2.5 font-medium">Stream</th><th className="px-4 py-2.5 font-medium">Signal</th><th className="px-4 py-2.5 font-medium">So what for us</th><th className="px-4 py-2.5 font-medium">Horizon</th><th className="px-4 py-2.5 font-medium">Action</th></tr></thead>
+            <tbody className="divide-y divide-stone-100">
+              {signals.map((x) => (
+                <tr key={x.id} id={x.id} className="scroll-mt-4 align-top target:bg-accent-soft">
+                  <td className="px-4 py-3 text-xs font-medium text-stone-600">{STREAM[x.stream]}</td>
+                  <td className="w-[34%] px-4 py-3"><div>{x.signal}</div><div className="mt-1 flex flex-wrap gap-x-2 text-xs text-stone-500">{x.date && <span>{x.date}</span>}<Src url={x.sourceUrl} name={x.sourceName} /></div></td>
+                  <td className="w-[34%] px-4 py-3 text-stone-700">{x.soWhat}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-stone-600">{x.horizon === "now" ? "Now" : x.horizon}</td>
+                  <td className="px-4 py-3"><Badge a={x.action} />{x.actionNote && <div className="mt-1 text-xs text-stone-600">{x.actionNote}</div>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {d.leftOut && <p className="text-xs text-stone-500">Left out: {d.leftOut}</p>}
+      </section>
+
+      {/* Regulation */}
+      <section className="space-y-3">
+        <H sub="Rules, bills, bulletins and enforcement on AI that touch commercial health insurance, in our four states first.">Regulation</H>
+        <div className="card divide-y divide-stone-100">
+          {JURISDICTIONS.map((j) => {
+            const rows = d.regulation.filter((r) => r.jurisdiction === j);
+            return (
+              <div key={j} className="flex flex-wrap gap-x-6 gap-y-2 p-4">
+                <div className="w-40 shrink-0 text-sm font-semibold">{STATE[j]}</div>
+                <div className="min-w-0 flex-1 basis-96 space-y-3">
+                  {rows.map((r, i) => (
+                    <div key={i} className="text-sm">
+                      <div>{r.item}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600"><span className="rounded bg-stone-100 px-1.5 py-0.5 font-medium">{r.status}</span>{r.effective && <span>Key date: {r.effective}</span>}{r.touches && <span>Touches: {r.touches}</span>}<Src url={r.sourceUrl} name={r.sourceName} /></div>
+                    </div>
+                  ))}
+                  {!rows.length && <p className="text-sm text-stone-400">Nothing sourced this month. That means the research found no page to cite, not that there are no rules.</p>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Models */}
+      <section className="space-y-3">
+        <H sub={d.modelNote ?? undefined}>Which model for which job, in Copilot</H>
+        {d.modelGuide.length > 0 && (
+          <div className="card overflow-x-auto">
+            <table data-static className="w-full min-w-[640px] text-sm">
+              <thead><tr className="border-b border-stone-200 text-left text-xs text-stone-500"><th className="px-4 py-2.5 font-medium">Job</th><th className="px-4 py-2.5 font-medium">Pick</th><th className="px-4 py-2.5 font-medium">Why</th></tr></thead>
+              <tbody className="divide-y divide-stone-100">{d.modelGuide.map((g, i) => <tr key={i} className="align-top"><td className="px-4 py-3">{g.job}</td><td className="whitespace-nowrap px-4 py-3 font-semibold">{g.pick}</td><td className="px-4 py-3 text-stone-700">{g.why}</td></tr>)}</tbody>
+            </table>
+          </div>
+        )}
+        <h3 className="pt-2 text-sm font-semibold">Benchmarks to monitor</h3>
+        {d.benchmarks.length > 0 ? (
+          <div className="card overflow-x-auto">
+            <table data-static className="w-full min-w-[720px] text-sm tabular-nums">
+              <thead><tr className="border-b border-stone-200 text-left text-xs text-stone-500"><th className="px-4 py-2.5 font-medium">Capability · benchmark</th>{models.map((m) => <th key={m} className="px-3 py-2.5 text-right font-medium">{m}</th>)}<th className="px-4 py-2.5 font-medium">As of</th><th className="px-4 py-2.5 font-medium">Source</th></tr></thead>
+              <tbody className="divide-y divide-stone-100">
+                {d.benchmarks.map((b, i) => (
+                  <tr key={i}><td className="px-4 py-3">{b.capability} · <span className="text-stone-600">{b.benchmark}</span></td>{models.map((m) => <td key={m} className="px-3 py-3 text-right">{b.scores.find((x) => x.model === m)?.score ?? <span className="text-stone-300">—</span>}</td>)}<td className="whitespace-nowrap px-4 py-3 text-xs text-stone-600">{b.asOf ?? ""}</td><td className="px-4 py-3"><Src url={b.sourceUrl} name={b.sourceName} /></td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <p className="card p-4 text-sm text-stone-500">No benchmark scores could be sourced this month. Scores are only shown when the research found them on a page it can link to.</p>}
+        <p className="text-xs text-stone-500">Scores are copied as published and are not comparable across benchmarks. Coding benchmarks are left out for this audience. A dash means no score was found for that model.</p>
+      </section>
+
+      {/* Ideas */}
+      {d.ideas.length > 0 && (
+        <section className="space-y-3">
+          <H sub="Use only public information or your own non-member documents, and follow your company's rules on what can go into Copilot.">Ideas to try in Copilot</H>
+          <div className="grid gap-4 md:grid-cols-2">
+            {d.ideas.map((x, i) => (
+              <div key={i} className="card flex flex-col gap-2 p-5">
+                <div className="flex flex-wrap items-center gap-2 text-xs"><span className="rounded bg-accent-soft px-2 py-0.5 font-medium text-ink">{x.role}</span><span className="text-stone-500">{x.effort[0].toUpperCase() + x.effort.slice(1)} effort</span></div>
+                <h3 className="font-semibold leading-snug">{x.title}</h3>
+                <p className="text-sm text-stone-700">{x.what}</p>
+                <div className="rounded-md bg-stone-50 p-3"><div className="mb-1 flex items-center justify-between text-xs font-semibold text-stone-500">Starter prompt<CopyText text={x.prompt} /></div><p className="whitespace-pre-wrap text-sm text-stone-800">{x.prompt}</p></div>
+                {x.caution && <p className="text-xs text-stone-500">Caution: {x.caution}</p>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Outlook */}
+      <section className="space-y-3">
+        <H sub="How the picture moved this month, not just what happened.">What changed in the outlook</H>
+        <div className="grid gap-4 md:grid-cols-2">
+          {([["Upgraded", d.outlook.upgraded], ["Unchanged", d.outlook.unchanged], ["Downgraded", d.outlook.downgraded]] as const).filter(([, t]) => t).map(([k, t]) => <div key={k} className="card p-5"><h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">{k}</h3><p className="mt-1.5 text-sm text-stone-700">{t}</p></div>)}
+          {d.outlook.watchNext.length > 0 && <div className="card p-5"><h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">Watch next month</h3><ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm text-stone-700">{d.outlook.watchNext.map((w, i) => <li key={i}>{w}</li>)}</ul></div>}
+        </div>
+      </section>
+
+      <p className="border-t border-stone-200 pt-4 text-xs text-stone-500">How this is built: the site screens AI news every few hours; once a month an agent ({cur.model}) researches {d.coverage.length ? d.coverage.join(", ").toLowerCase() : "each topic"} on the web, read {d.sources} pages, and writes this issue. Any signal, rule or benchmark whose link didn&apos;t come from a real search result or the news feed is removed before publishing{d.dropped ? ` (${d.dropped} removed this month)` : ""}. It knows nothing about internal plans or pilots. <Link href="/ai-watch/feed" className="underline">See all AI signals</Link>.</p>
     </div>
   );
 }

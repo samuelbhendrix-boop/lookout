@@ -1029,3 +1029,13 @@ model ProductPageVersion {
   @@index([site, replacedAt(sort: Desc)])
   @@index([url])
 }
+
+/// One monthly AI briefing, written by an agent from the AI news feed and its own web research. `data` is the whole
+/// issue (bottom line, signals, regulation, models, ideas, outlook); only links that came from a real search are kept.
+model AiBriefing {
+  month       String   @id // YYYY-MM
+  data        Json
+  model       String
+  searches    Int      @default(0)
+  generatedAt DateTime @default(now())
+}

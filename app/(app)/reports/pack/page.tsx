@@ -14,6 +14,7 @@ const TABS: Array<[string, string]> = [
   ["Employer accounts", "Large group employer accounts and premium per person, from Form 5500"],
   ["Marketed products", "What each carrier sells now, including large group, from their websites"],
   ["State filings", "Loaded SERFF filings with takeaways"],
+  ["AI briefing", "The latest monthly AI briefing's signal log: what happened, so what, horizon and action"],
   ["AI watch", "AI news that matters to insurers, last 35 days"],
   ["Changes this month", "Accounts won and lost, rate and network changes, last 35 days"],
   ["Website changes", "Carrier marketing pages that were reworded, with the lines added and removed"],

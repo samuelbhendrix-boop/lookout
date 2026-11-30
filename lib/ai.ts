@@ -78,3 +78,43 @@ export async function claudeJson(opts: { system: string; user: string; schema: R
     return null;
   }
 }
+
+export type ResearchSource = { url: string; title: string };
+/**
+ * Web research: the model searches the web (Anthropic's server-side web search tool) and writes notes. Returns the
+ * notes and every page it was shown or cited, so callers can refuse any link that didn't come from a real search.
+ * A long turn can be paused by the API ("pause_turn"); it is resumed by sending the partial reply straight back.
+ */
+export async function claudeResearch(opts: { system: string; user: string; label: string; maxUses?: number; maxTokens?: number; model?: string; timeoutMs?: number }): Promise<{ text: string; sources: ResearchSource[]; searches: number; model: string } | null> {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) return null;
+  const model = opts.model ?? process.env.MARKETING_MODEL ?? "claude-sonnet-5-5";
+  type Block = { type?: string; text?: string; citations?: Array<{ url?: string; title?: string }>; content?: unknown };
+  const messages: Array<{ role: "user" | "assistant"; content: unknown }> = [{ role: "user", content: opts.user }];
+  const sources = new Map<string, string>();
+  let text = "", searches = 0;
+  try {
+    for (let round = 0; round < 5; round++) {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST", signal: AbortSignal.timeout(opts.timeoutMs ?? 300_000),
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ model, max_tokens: opts.maxTokens ?? 6000, system: opts.system, messages, tools: [{ type: "web_search_20250305", name: "web_search", max_uses: opts.maxUses ?? 8 }] }),
+      });
+      const raw = await res.text();
+      if (!res.ok) { console.error(`[ai] ${opts.label}: HTTP ${res.status} ${raw.slice(0, 300)}`); return text ? { text, sources: [...sources].map(([url, title]) => ({ url, title })), searches, model } : null; }
+      const body = JSON.parse(raw) as { content?: Block[]; stop_reason?: string; usage?: { server_tool_use?: { web_search_requests?: number } } };
+      searches += body.usage?.server_tool_use?.web_search_requests ?? 0;
+      for (const b of body.content ?? []) {
+        if (b.type === "text" && b.text) { text += b.text; for (const c of b.citations ?? []) if (c.url) sources.set(c.url, c.title ?? sources.get(c.url) ?? ""); }
+        if (b.type === "web_search_tool_result" && Array.isArray(b.content)) for (const r of b.content as Array<{ type?: string; url?: string; title?: string }>) if (r.type === "web_search_result" && r.url && !sources.has(r.url)) sources.set(r.url, r.title ?? "");
+      }
+      if (body.stop_reason !== "pause_turn") break;
+      messages.push({ role: "assistant", content: body.content });
+    }
+    if (!text.trim()) { console.error(`[ai] ${opts.label}: research came back empty`); return null; }
+    return { text: text.trim(), sources: [...sources].map(([url, title]) => ({ url, title })), searches, model };
+  } catch (e) {
+    console.error(`[ai] ${opts.label} failed: ${(e as Error).message}`);
+    return null;
+  }
+}
