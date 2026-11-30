@@ -124,10 +124,28 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
   const notes = got.map((x) => `### RESEARCH NOTES: ${x.t.label}\n${x.r!.text.slice(0, 14_000)}\n\nPages these notes came from:\n${x.r!.sources.slice(0, 40).map((p) => `- ${p.url}${p.title ? ` (${p.title.slice(0, 90)})` : ""}`).join("\n")}`).join("\n\n");
   const newsText = stories.map((n) => `- ${n.publishedAt?.toISOString().slice(0, 10) ?? "undated"} | ${n.category ?? ""} | impact ${n.impact ?? 1} | ${n.title}${n.outlet ? ` (${n.outlet})` : ""}${n.why ? ` | ${n.why}` : ""} | ${n.url}`).join("\n");
 
-  const ask = () => claudeJson({ label: "ai briefing write-up", tool: "record_briefing", schema: SCHEMA, model: MODEL(), maxTokens: 14_000, timeoutMs: 420_000, system: WRITE_SYSTEM, user: `ISSUE: ${label}\nOUR CARRIER: ${us}\nCARRIERS WE TRACK: ${competitors.join(", ")}\n\n${notes}\n\n### NEWS (screened AI stories from the last ${WINDOW_DAYS} days; one line each, link last)\n${newsText}` }).catch(() => null);
-  let r = await ask(), parsed = r ? Issue.safeParse(r.data) : null;
-  if (!r || !parsed?.success) { await new Promise((res) => setTimeout(res, 8000)); r = await ask(); parsed = r ? Issue.safeParse(r.data) : null; }
-  if (!r || !parsed?.success) { log("[ai briefing] the write-up didn't come back in the right shape; not publishing"); return null; }
+  // Written in two halves. This model can't be forced to answer with the tool, so it may think first, and a single
+  // reply holding the whole issue ran out of room before the signals were written.
+  const P = SCHEMA.properties as Record<string, unknown>;
+  const part = (keys: string[]) => ({ type: "object", required: keys.filter((k) => k !== "modelNote"), properties: Object.fromEntries(keys.map((k) => [k, P[k]])) });
+  const input = `ISSUE: ${label}\nOUR CARRIER: ${us}\nCARRIERS WE TRACK: ${competitors.join(", ")}\n\n${notes}\n\n### NEWS (screened AI stories from the last ${WINDOW_DAYS} days; one line each, link last)\n${newsText}`;
+  const ask = async (name: string, keys: string[], need: string): Promise<{ data: Record<string, unknown>; model: string } | null> => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await claudeJson({ label: `ai briefing write-up (${name})`, tool: "record_briefing", schema: part(keys), model: MODEL(), maxTokens: 20_000, timeoutMs: 480_000, system: `${WRITE_SYSTEM}\n\nIn this reply write only these parts of the issue: ${keys.join(", ")}.`, user: input }).catch(() => null);
+      const data = (r?.data ?? null) as Record<string, unknown> | null;
+      if (r && data && Array.isArray(data[need]) && (data[need] as unknown[]).length) return { data, model: r.model };
+      log(`[ai briefing] ${name}: no usable reply (attempt ${attempt + 1})`);
+      await new Promise((res) => setTimeout(res, 8000));
+    }
+    return null;
+  };
+  const core = await ask("signals", ["bottomLine", "signals", "leftOut", "outlook"], "signals");
+  if (!core) { log("[ai briefing] the signals didn't come back; not publishing"); return null; }
+  const rest = await ask("reference", ["regulation", "modelGuide", "modelNote", "benchmarks", "ideas"], "ideas");
+  if (!rest) log("[ai briefing] regulation, models and ideas didn't come back; publishing without them");
+  const parsed = Issue.safeParse({ ...core.data, ...(rest?.data ?? {}) });
+  if (!parsed.success) { log("[ai briefing] the write-up wasn't in the right shape; not publishing"); return null; }
+  const r = { model: core.model };
   const d = parsed.data;
   // The guard: a row keeps its place only if its link came from a real search result or the news feed.
   const bare = new Set([...allowed].map((u) => u.split("?")[0]));
@@ -135,7 +153,7 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
   const before = d.signals.length + d.regulation.length + d.benchmarks.length;
   const signals = d.signals.filter((x) => ok(x.sourceUrl)), regulation = d.regulation.filter((x) => ok(x.sourceUrl)), benchmarks = d.benchmarks.filter((x) => ok(x.sourceUrl) && x.scores.length > 0);
   const dropped = before - signals.length - regulation.length - benchmarks.length;
-  if (signals.length < 3) { log(`[ai briefing] only ${signals.length} sourced signals survived; not publishing`); return null; }
+  if (signals.length < 3) { log(`[ai briefing] only ${signals.length} of ${d.signals.length} signals had a link from the research or the news; not publishing. Rejected links: ${d.signals.filter((x) => !ok(x.sourceUrl)).slice(0, 5).map((x) => x.sourceUrl).join(" , ")}`); return null; }
   const issue: AiIssue = { ...d, signals, regulation, benchmarks, reviewed: stories.length + sources.length, cleared: signals.length, dropped, sources: sources.length, coverage: got.map((x) => x.t.label) };
   const searches = got.reduce((a, x) => a + x.r!.searches, 0);
   const data = { data: JSON.parse(JSON.stringify(issue)), model: r.model, searches, generatedAt: new Date() };
