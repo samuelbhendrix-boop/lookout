@@ -1051,3 +1051,14 @@ model AiBriefingDraft {
   generatedAt DateTime @default(now())
   approvals   Json     @default("{}") // section id -> { at }
 }
+
+/// One row each time a signed-in person opens a page, so the owner can see which pages are used. Kept 180 days.
+model PageView {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  path        String
+  at          DateTime @default(now())
+
+  @@index([workspaceId, at])
+}

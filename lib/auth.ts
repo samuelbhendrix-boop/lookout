@@ -67,7 +67,7 @@ export async function getSession(): Promise<SessionContext | null> {
     // A briefing reader sees the monthly AI briefing and nothing else: every other page sends them there, and every
     // API call except signing out and switching workspace is treated as signed out. The path comes from the middleware.
     const path = (await headers()).get("x-pathname") ?? "/api";
-    if (path.startsWith("/api")) { if (!path.startsWith("/api/v1/auth/")) return null; }
+    if (path.startsWith("/api")) { if (!path.startsWith("/api/v1/auth/") && path !== "/api/v1/usage") return null; }
     else if (path !== BRIEFING_HOME) redirect(BRIEFING_HOME);
   }
   return {

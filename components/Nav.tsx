@@ -3,38 +3,11 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { GROUPS } from "@/lib/nav";
 import { api } from "@/lib/client";
 import { Avatar } from "./Avatar";
 import { Brand } from "./Brand";
 
-type NavLink = { href: string; label: string; children?: Array<{ href: string; label: string }> };
-const GROUPS: Array<{ id: string; label: string; links: NavLink[] }> = [
-  {
-    id: "review", label: "Market review", links: [
-      { href: "/updates", label: "Updates" },
-      { href: "/competitors", label: "Competitors", children: [{ href: "/competitors", label: "Overview" }, { href: "/competitors/strategy", label: "Strategy" }, { href: "/competitors/battlecards", label: "Battlecards" }, { href: "/competitors/products", label: "Products" }] },
-      { href: "/market", label: "Market" },
-      { href: "/ai-watch", label: "AI watch", children: [{ href: "/ai-watch", label: "Monthly briefing" }, { href: "/ai-watch/feed", label: "All signals" }] },
-    ],
-  },
-  {
-    id: "pricing", label: "Networks & pricing", links: [
-      { href: "/leverage", label: "Leverage" },
-      { href: "/rates", label: "Prices", children: [{ href: "/rates", label: "Compare hospitals" }, { href: "/rates/explore", label: "Explore a code" }, { href: "/rates/download", label: "Download tables" }] },
-      { href: "/networks", label: "Networks" },
-    ],
-  },
-  { id: "reports", label: "Reports", links: [{ href: "/explore", label: "Data explorer" }, { href: "/reports/launches", label: "Product launches" }, { href: "/reports/filings", label: "State filings (SERFF)" }, { href: "/reports/pack", label: "Monthly pack" }] },
-  { id: "sales", label: "Sales", links: [{ href: "/accounts", label: "In play", children: [{ href: "/accounts", label: "Renewing accounts" }, { href: "/accounts/brokers", label: "Broker league table" }, { href: "/accounts/score", label: "How the score works" }] }, { href: "/accounts/flows", label: "Wins and losses" }, { href: "/employers", label: "Employers" }] },
-  {
-    id: "settings", label: "Settings", links: [
-      { href: "/settings", label: "Workspace" },
-      { href: "/settings/account", label: "Your account" },
-      { href: "/sources", label: "Sources" },
-      { href: "/alerts", label: "Alerts" },
-    ],
-  },
-];
 const HOME = { href: "/home", label: "Home" };
 const ALL = [HOME, ...GROUPS.flatMap((g) => g.links)];
 
@@ -88,6 +61,8 @@ export function Nav({ workspaceId, workspace, workspaceIcon, workspaces, email, 
     window.addEventListener("scroll", spy, { passive: true });
     return () => { mo.disconnect(); window.removeEventListener("scroll", spy); };
   }, [path]);
+  // Tell the server which page was opened (for the owner's usage view). Failures are ignored.
+  useEffect(() => { void fetch("/api/v1/usage", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }), keepalive: true }).catch(() => {}); }, [path]);
   const tocLinks = toc.length > 1 && (
     <div className="hidden md:ml-6 md:mt-1 md:flex md:flex-col md:border-l md:border-stone-200">
       {toc.map((t) => <a key={t.id} href={`#${t.id}`} aria-current={here === t.id ? "location" : undefined} className={`-ml-px border-l py-1 pl-3 text-[13px] ${here === t.id ? "border-ink font-medium text-stone-900" : "border-transparent text-stone-500 hover:text-stone-900"}`}>{t.label}</a>)}
@@ -119,6 +94,8 @@ export function Nav({ workspaceId, workspace, workspaceIcon, workspaces, email, 
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-4 text-sm">
+            {!reader && <form action="/search" role="search" className="hidden lg:block"><input name="q" aria-label="Search" placeholder="Search" className="w-36 rounded-md border border-white/15 bg-white/10 px-2.5 py-1 text-sm text-white placeholder:text-stone-400 focus:w-56 focus:bg-white/15 focus:outline-none" /></form>}
+            {!reader && <Link href="/ask" className="text-stone-300 hover:text-white">Ask</Link>}
             {!reader && <Link href="/settings" className={section?.id === "settings" ? "font-semibold text-white" : "text-stone-300 hover:text-white"}>Settings</Link>}
             {workspaces.length > 1 ? (
               <select aria-label="Switch workspace" className="hidden max-w-40 truncate rounded bg-transparent text-stone-300 outline-none hover:text-white sm:block" value={workspaceId} onChange={(e) => switchTo(e.target.value)}>
