@@ -1,3 +1,4 @@
+import { investorEvidence, storedInvestor } from "./investor";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { db } from "./db";
@@ -14,7 +15,7 @@ import { siteFor } from "./marketing/sites";
  * Cached per competitor and rewritten when the evidence changes (at most weekly) or on request.
  */
 const MODEL = () => process.env.MARKETING_MODEL ?? "claude-sonnet-5-5";
-const VERSION = "1";
+const VERSION = "2";
 
 const Read = z.object({
   headline: z.string(),
@@ -26,6 +27,7 @@ const Read = z.object({
   partners: z.string().nullish(),
   momentum: z.string().nullish(),
   recentMoves: z.array(z.string()).catch([]),
+  ai: z.array(z.string()).catch([]),
   versusUs: z.array(z.string()).catch([]),
   watch: z.array(z.string()).catch([]),
   confidence: z.enum(["high", "medium", "low"]).catch("low"),
@@ -47,6 +49,7 @@ const SCHEMA = {
     momentum: { ...str, description: "Whether the commercial book is growing or shrinking, with the numbers and years. Null if there is no trend data." },
     recentMoves: { ...list, description: "Up to 6 dated, concrete moves from the last year or so (filings, launches, rate actions, account wins or losses, reworded marketing)." },
     versusUs: { ...list, description: "Up to 4 bullets on what this means for OUR CARRIER, using the comparison numbers given. Empty if no 'our carrier' section is given." },
+    ai: { ...list, description: "0-4 bullets on AI, only from the 'What they tell investors' evidence: what the company says it has already achieved with AI (with its numbers), what it plans, and what that means for its cost, service or pricing in commercial insurance. Say 'the company says'. Empty if that evidence is absent or says nothing about AI." },
     watch: { ...list, description: "Up to 4 things to watch next, each tied to something in the evidence." },
     confidence: { type: "string", enum: ["high", "medium", "low"], description: "high: marketing, filings and financials all present and consistent; medium: one of them thin; low: mostly one source." },
     basis: { ...str, description: "One sentence on what the read rests on and what is missing." },
@@ -60,6 +63,7 @@ Rules:
 - Keep what the carrier SAYS (its marketing) apart from what the NUMBERS and FILINGS show, and say so when they disagree.
 - Quote numbers exactly as given, with their year and state. Don't compute new statistics beyond simple differences between two given figures.
 - Fully insured members come from loss-ratio filings and lag by a year or more; filed plans cover individual and small group only; large group product detail comes only from the carrier's website. Don't treat a missing source as evidence of absence.
+- "What they tell investors" is an AI read of earnings calls, investor presentations and the annual 10-K. It is the company speaking to shareholders about the whole enterprise, not just New England: use it for direction, AI and performance, attribute it ("told investors"), and never present a target as a result.
 - Plain, specific sentences. No filler, no hedging boilerplate, no recommendations beyond the "versusUs" and "watch" fields.`;
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -70,7 +74,7 @@ const day = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : 
 type Comp = { id: string; name: string; aliases: string[]; issuerPattern: string | null };
 
 /** The evidence for one competitor as plain text, plus the list of sources that had something. */
-export async function strategyEvidence(workspaceId: string, comp: Comp, comps: Comp[], usName: string | null): Promise<{ text: string; sources: string[]; marketingAt: string | null }> {
+export async function strategyEvidence(workspaceId: string, comp: Comp, comps: Comp[], usName: string | null): Promise<{ text: string; sources: string[]; marketingAt: string | null; investorAt: string | null }> {
   const out: string[] = [], sources: string[] = [];
   const section = (title: string, source: string, lines: string[]) => { if (lines.length) { out.push(`\n## ${title}\n${lines.join("\n")}`); sources.push(source); } };
   let re: RegExp; try { re = new RegExp(issuerPatternFor(comp), "i"); } catch { re = new RegExp(comp.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"); }
@@ -153,7 +157,11 @@ export async function strategyEvidence(workspaceId: string, comp: Comp, comps: C
     for (const o of us) { const k = `${o.state}|${o.segment}`; if (!lastBy.has(k) || Number(o.year) > Number(lastBy.get(k)!.year)) lastBy.set(k, o); }
     if (lastBy.size) out.push(`\n## OUR CARRIER (${usName}) in the same states and segments, latest year\n${[...lastBy.values()].map((o) => `- ${o.state} ${o.segment} ${o.year}: ${int(o.lives)} members, premium ${usd(o.premium, o.mm)} PMPM, loss ratio ${pct(o.claims, o.premium)}`).join("\n")}`);
   }
-  return { text: out.join("\n").slice(0, 60_000), sources, marketingAt: m?.generatedAt ?? null };
+  // What they tell investors: earnings calls, investor presentations, the 10-K (or an annual report if not listed).
+  const inv = (await storedInvestor([comp.id])).get(comp.id);
+  if (inv) section("What they tell investors (AI read of the latest earnings call, investor presentation and 10-K or annual report)", "Investor materials", investorEvidence(inv));
+
+  return { text: out.join("\n").slice(0, 60_000), sources, marketingAt: m?.generatedAt ?? null, investorAt: inv?.generatedAt ?? null };
 }
 
 const idFor = (competitorId: string) => `cache:strategy:${competitorId}`;
@@ -189,7 +197,7 @@ export async function strategyFor(workspaceId: string, competitorId: string, opt
   if (!opts.force) {
     if (prev && c?.hash === hash) return prev;
     // Evidence shifts a little daily (news), so rewrite weekly at most, unless their website has been re-read since.
-    const freshMarketing = !!ev.marketingAt && !!prev && ev.marketingAt > prev.generatedAt;
+    const freshMarketing = !!prev && ((!!ev.marketingAt && ev.marketingAt > prev.generatedAt) || (!!ev.investorAt && ev.investorAt > prev.generatedAt));
     if (prev && !freshMarketing && Date.now() - new Date(prev.generatedAt).getTime() < 7 * 864e5) return prev;
     if (c?.failedAt && Date.now() - new Date(c.failedAt).getTime() < 6 * 3600e3) return prev;
   }

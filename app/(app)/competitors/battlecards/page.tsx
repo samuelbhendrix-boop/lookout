@@ -74,6 +74,7 @@ export default async function BattlecardsPage({ searchParams }: { searchParams: 
             {s.pricing && <Block title="Price"><p className="text-sm leading-relaxed">{s.pricing}</p></Block>}
             {(s.distribution || s.partners) && <Block title="How they sell"><p className="text-sm leading-relaxed">{[s.distribution, s.partners].filter(Boolean).join(" ")}</p></Block>}
           </div>
+          {s.ai.length > 0 && <Block title="AI: what they claim and plan"><Points items={s.ai} /></Block>}
           {s.recentMoves.length > 0 && <Block title="Recent moves"><Points items={s.recentMoves} /></Block>}
           {s.watch.length > 0 && <Block title="Watch for"><Points items={s.watch} /></Block>}
         </>}

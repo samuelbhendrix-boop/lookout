@@ -5,6 +5,7 @@ import { headToHead, isWriting, storedStrategies, type Strategy } from "@/lib/st
 import { CompetitorTabs } from "@/components/CompetitorTabs";
 import { CompanyLogo } from "@/components/CompanyLogo";
 import { StrategyPicker, WriteRead } from "@/components/StrategyControls";
+import { InvestorPanel } from "@/components/InvestorPanel";
 import { Empty } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +22,7 @@ const SECTIONS: Section[] = [
   { title: "Where they play", get: (s) => s.whereTheyPlay }, { title: "How the portfolio is built", get: (s) => s.productStrategy },
   { title: "Pricing", get: (s) => s.pricing }, { title: "Momentum", get: (s) => s.momentum },
   { title: "How they sell", get: (s) => s.distribution }, { title: "Partners", get: (s) => s.partners },
-  { title: "Recent moves", get: (s) => s.recentMoves }, { title: "What it means for us", get: (s) => s.versusUs }, { title: "What to watch", get: (s) => s.watch },
+  { title: "AI: what they claim and plan", get: (s) => s.ai }, { title: "Recent moves", get: (s) => s.recentMoves }, { title: "What it means for us", get: (s) => s.versusUs }, { title: "What to watch", get: (s) => s.watch },
 ];
 const empty = (v: string[] | string | null | undefined) => !v || (Array.isArray(v) && !v.length);
 function Body({ v }: { v: string[] | string | null | undefined }) {
@@ -102,6 +103,7 @@ export default async function StrategyPage({ searchParams }: { searchParams: Pro
           {sa.basis && <p className="border-t border-stone-100 pt-3 text-xs text-stone-500">Basis: {sa.basis}</p>}
         </section>
       ) : <Empty title="Not written yet">This read hasn&apos;t been written.</Empty>)}
+      {a && !b && !a.us && <InvestorPanel id={a.id} name={a.name} canWrite={canWrite} />}
 
       {/* Head to head */}
       {a && b && sa && sb && (

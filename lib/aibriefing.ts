@@ -2,6 +2,7 @@ import { z } from "zod";
 import { db } from "./db";
 import { claudeJson, claudeResearch, type ResearchSource } from "./ai";
 import { storedStrategies } from "./strategy";
+import { storedInvestor } from "./investor";
 
 /**
  * The monthly AI briefing for a commercial health-insurance team. An agent researches four topics on the web
@@ -201,11 +202,16 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
     const row = { carrier: "_cache", carrierName: "_cache", network: "ai-briefing-research", url: "", status: "cache", stats: JSON.parse(JSON.stringify(kept)), processedAt: new Date() };
     await db.rateFile.upsert({ where: { id: keepId }, create: { id: keepId, ...row }, update: row });
   } else log(`[ai briefing] reusing ${label} research from ${kept.at.slice(0, 10)}`);
+  // What tracked competitors told investors about AI (earnings calls, investor presentations, 10-Ks), already read and linked.
+  const tracked = await db.competitor.findMany({ select: { id: true, name: true } });
+  const invReads = await storedInvestor(tracked.map((c) => c.id));
+  const inv = tracked.flatMap((c) => { const r = invReads.get(c.id); return r && Date.now() - new Date(r.generatedAt).getTime() < 120 * 864e5 ? r.ai.map((x) => ({ name: r.parent, ...x })) : []; });
   // Every link gets a short id; the writer footnotes sentences with those ids instead of copying long links.
   const ids = new Map<string, { id: string; url: string }>();
-  for (const u of [...(kept.urls ?? []), ...stories.map((n) => n.url), ...pods.map((p) => p.link!)]) if (!ids.has(norm(u))) ids.set(norm(u), { id: `S${ids.size + 1}`, url: u });
+  for (const u of [...(kept.urls ?? []), ...stories.map((n) => n.url), ...pods.map((p) => p.link!), ...inv.map((x) => x.sourceUrl)]) if (!ids.has(norm(u))) ids.set(norm(u), { id: `S${ids.size + 1}`, url: u });
   const tag = (u: string) => { const x = ids.get(norm(u)); return x ? `${u} [${x.id}]` : u; };
-  const allowed = new Set([...kept.allowed, ...stories.map((n) => norm(n.url)), ...pods.map((p) => norm(p.link!))]);
+  const allowed = new Set([...kept.allowed, ...stories.map((n) => norm(n.url)), ...pods.map((p) => norm(p.link!)), ...inv.map((x) => norm(x.sourceUrl))]);
+  const invText = inv.map((x) => `- ${x.name} | ${x.type} | ${x.where} | ${x.text} | ${tag(x.sourceUrl)}`).join("\n");
   const podText = pods.map((p) => `- ${p.date ?? "undated"} | ${p.show ?? "podcast"}: ${p.episode ?? ""} | ${p.speaker ?? "speaker unclear"}${p.role ? ` (${p.role})` : ""} | ${p.type ?? "Claim"} | ${p.view ?? ""}${p.verification && p.verification !== "Unverified" ? ` | ${p.verification}` : ""} | ${p.claim.slice(0, 420)} | ${tag(p.link!)}`).join("\n");
   const notes = kept.notes.replace(/https?:\/\/[^\s)>\]]+/g, (u) => tag(u));
   const newsText = stories.map((n) => `- ${n.publishedAt?.toISOString().slice(0, 10) ?? "undated"} | ${n.category ?? ""} | impact ${n.impact ?? 1} | ${n.title}${n.outlet ? ` (${n.outlet})` : ""}${n.why ? ` | ${n.why}` : ""} | ${tag(n.url)}`).join("\n");
@@ -214,7 +220,7 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
   // reply holding the whole issue ran out of room before the signals were written.
   const P = SCHEMA.properties as Record<string, unknown>;
   const part = (keys: string[]) => ({ type: "object", required: keys.filter((k) => k !== "modelNote"), properties: Object.fromEntries(keys.map((k) => [k, P[k]])) });
-  const input = `ISSUE: ${label}\nOUR CARRIER: ${us}\nCARRIERS WE TRACK: ${competitors.join(", ")}\n\n${notes}\n\n### NEWS (screened AI stories from the last ${WINDOW_DAYS} days; one line each, link and its id last)\n${newsText}${pods.length ? `\n\n### PODCAST (claims logged from AI podcasts in the last ${WINDOW_DAYS} days; date | show: episode | speaker | type | basis | claim | link [id])\n${podText}` : ""}`;
+  const input = `ISSUE: ${label}\nOUR CARRIER: ${us}\nCARRIERS WE TRACK: ${competitors.join(", ")}\n\n${notes}\n\n### NEWS (screened AI stories from the last ${WINDOW_DAYS} days; one line each, link and its id last)\n${newsText}${pods.length ? `\n\n### PODCAST (claims logged from AI podcasts in the last ${WINDOW_DAYS} days; date | show: episode | speaker | type | basis | claim | link [id])\n${podText}` : ""}${invText ? `\n\n### INVESTOR MATERIALS (what tracked competitors told investors about AI in their latest earnings call, investor presentation and 10-K, already read; type is result, plan, spend or risk; a plan or target is not a result; link and its id last)\n${invText}` : ""}`;
   // The last steps are the same for a fresh write-up and for a published issue sent back for review.
   const finish = async (written: AiIssue, model: string, searches: number, generatedAt: Date): Promise<AiIssue> => {
     const { issue: edited, review } = await modelReview(written, input, hadResearch, log);

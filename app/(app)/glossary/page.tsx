@@ -32,6 +32,7 @@ const SOURCES: Array<[string, string, string, string]> = [
   ["Hospital price files", "What each hospital says each carrier pays it", "As hospitals update them", "Carrier and plan names vary by hospital; some files are incomplete."],
   ["Carrier websites", "Products, plan designs and how they are marketed", "Checked regularly; changes are recorded", "Shows what a carrier says, not what it sells."],
   ["State filings (SERFF)", "New and changed products and their documents", "When uploaded by hand", "SERFF blocks automated access, so coverage depends on what has been uploaded."],
+  ["Investor materials", "What each competitor tells investors about AI and its commercial business: earnings calls, investor presentations, Form 10-K", "About monthly for listed companies; quarterly for the rest", "The company's own claims about the whole enterprise, read by AI. Carriers that aren't listed publish far less."],
   ["News", "Stories from trade press, press rooms and regulators", "Through the day", "Screened and summarised by AI; follow the link before relying on a story."],
 ];
 const th = "border-b border-stone-200 px-3 py-2 text-left text-xs font-medium text-stone-500", td = "px-3 py-2 align-top";
