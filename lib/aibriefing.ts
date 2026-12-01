@@ -48,7 +48,16 @@ const Issue = z.object({
   soWhat: z.object({ for: z.string().nullish(), lead: z.string(), points: z.array(z.object({ who: z.string(), text: z.string() })) }).nullish().catch(null),
   outlook: z.object({ upgraded: Cited.nullish(), unchanged: Cited.nullish(), downgraded: Cited.nullish(), watchNext: z.array(Cited).catch([]) }).catch({ watchNext: [] }),
 });
-export type AiIssue = z.infer<typeof Issue> & { reviewed: number; cleared: number; dropped: number; sources: number; coverage: string[]; partial?: boolean; refs?: Record<string, string>; podcasts?: number; footnotes?: Array<{ n: number; url: string; name: string }> };
+export type ModelReview = {
+  reviewer: string | null; editor: string | null; at: string;
+  /** False when the research notes had expired, so the reviewer could only check the text against the news list and itself. */
+  hadResearch: boolean;
+  sections: Array<{ section: string; verdict: "agree" | "disagree"; note: string }>;
+  issues: Array<{ section: string; quote: string; problem: string; severity: "high" | "medium" | "low"; suggestion?: string | null; decision?: "accept" | "modify" | "reject" | null; reason?: string | null; applied?: boolean; after?: string | null }>;
+  summary?: string | null;
+};
+export type HumanReview = { by: string; at: string; sections: Record<string, { at: string }> };
+export type AiIssue = z.infer<typeof Issue> & { modelReview?: ModelReview | null; humanReview?: HumanReview | null;  reviewed: number; cleared: number; dropped: number; sources: number; coverage: string[]; partial?: boolean; refs?: Record<string, string>; podcasts?: number; footnotes?: Array<{ n: number; url: string; name: string }> };
 
 const s = { type: "string" } as const;
 const cited = (description: string) => ({ type: "object", required: ["text"], properties: { text: { ...s, description } } });
@@ -143,8 +152,13 @@ export const plain = (t: string | null | undefined) => (t ?? "").replace(/\[\[\d
 export const monthKey = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit" }).format(d).slice(0, 7);
 export const monthLabel = (key: string) => new Date(`${key}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
-/** Research, write and store one issue. Returns null when there is no AI key or the write-up failed. */
-export async function buildAiBriefing(month = monthKey(), log: (m: string) => void = () => {}, opts: { fresh?: boolean; finish?: boolean } = {}): Promise<AiIssue | null> {
+/**
+ * Research and write one issue, have a second model check it and a third make the final edit, and store the result as a
+ * draft for the owner to review section by section (nothing is published here). With `review`, nothing is researched or
+ * rewritten: the issue already published for that month goes through the two model passes as it stands.
+ * Returns null when there is no AI key or the write-up failed.
+ */
+export async function buildAiBriefing(month = monthKey(), log: (m: string) => void = () => {}, opts: { fresh?: boolean; finish?: boolean; review?: boolean } = {}): Promise<AiIssue | null> {
   if (!process.env.ANTHROPIC_API_KEY) return null;
   const since = new Date(Date.now() - WINDOW_DAYS * 864e5);
   const [news, ws, podAll] = await Promise.all([
@@ -170,6 +184,8 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
   const keptRow = opts.fresh ? null : await db.rateFile.findUnique({ where: { id: keepId }, select: { stats: true } });
   let kept = (keptRow?.stats ?? null) as Kept | null;
   if (kept && Date.now() - new Date(kept.at).getTime() > 7 * 864e5) kept = null;
+  const hadResearch = !!kept || !opts.review;
+  if (!kept && opts.review) kept = { at: new Date().toISOString(), notes: "(The research notes for this issue are no longer kept, so only the news and podcast lists below are available.)", allowed: [], sources: 0, searches: 0, coverage: [] };
   if (!kept) {
     log(`[ai briefing] researching ${label}: ${TOPICS.length} topics, ${stories.length} news stories, ${pods.length} podcast claims`);
     // One topic at a time: each pulls a lot of search text, and four at once can trip the per-minute token limit.
@@ -199,6 +215,21 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
   const P = SCHEMA.properties as Record<string, unknown>;
   const part = (keys: string[]) => ({ type: "object", required: keys.filter((k) => k !== "modelNote"), properties: Object.fromEntries(keys.map((k) => [k, P[k]])) });
   const input = `ISSUE: ${label}\nOUR CARRIER: ${us}\nCARRIERS WE TRACK: ${competitors.join(", ")}\n\n${notes}\n\n### NEWS (screened AI stories from the last ${WINDOW_DAYS} days; one line each, link and its id last)\n${newsText}${pods.length ? `\n\n### PODCAST (claims logged from AI podcasts in the last ${WINDOW_DAYS} days; date | show: episode | speaker | type | basis | claim | link [id])\n${podText}` : ""}`;
+  // The last steps are the same for a fresh write-up and for a published issue sent back for review.
+  const finish = async (written: AiIssue, model: string, searches: number, generatedAt: Date): Promise<AiIssue> => {
+    const { issue: edited, review } = await modelReview(written, input, hadResearch, log);
+    const soWhat = isPartial(edited) ? null : await writeSoWhat(edited, edited.footnotes ?? [], log);
+    const final: AiIssue = { ...edited, soWhat, modelReview: review, humanReview: null };
+    const data = { data: JSON.parse(JSON.stringify(final)), model, searches, generatedAt, approvals: {} };
+    await db.aiBriefingDraft.upsert({ where: { month }, create: { month, ...data }, update: data });
+    log(`[ai briefing] draft of ${label} is ready for review: ${final.signals.length} signals, ${final.regulation.length} rules, ${review.issues.length} points raised by the second model`);
+    return final;
+  };
+  if (opts.review) {
+    const pub = await aiBriefing(month);
+    if (!pub) { log(`[ai briefing] no published ${label} issue to review`); return null; }
+    return finish(pub.issue, pub.model, kept.searches, pub.generatedAt);
+  }
   const ask = async (name: string, keys: string[], need: string): Promise<{ data: Record<string, unknown>; model: string } | null> => {
     for (let attempt = 0; attempt < 2; attempt++) {
       const r = await claudeJson({ label: `ai briefing write-up (${name})`, tool: "record_briefing", schema: part(keys), model: MODEL(), maxTokens: 20_000, timeoutMs: 480_000, system: `${WRITE_SYSTEM}\n\nIn this reply write only these parts of the issue: ${keys.join(", ")}.`, user: input }).catch(() => null);
@@ -210,7 +241,7 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
     return null;
   };
   // Finishing a half-written issue keeps the signals it already published and only writes the missing half.
-  const prior = opts.finish ? await db.aiBriefing.findUnique({ where: { month } }) : null;
+  const prior = opts.finish ? await db.aiBriefingDraft.findUnique({ where: { month } }) : null;
   const priorData = prior?.data as (Record<string, unknown> & { partial?: boolean }) | undefined;
   const hasCites = Array.isArray(priorData?.footnotes) && (priorData!.footnotes as unknown[]).length > 0; // an issue written before footnotes is rewritten whole
   const core = priorData && isPartial(priorData) && hasCites && Array.isArray(priorData.signals) && priorData.signals.length ? { data: { bottomLine: priorData.bottomLine, builders: priorData.builders, signals: priorData.signals, leftOut: priorData.leftOut, outlook: priorData.outlook }, model: prior!.model } : await ask("signals", ["bottomLine", "signals", "leftOut", "builders", "outlook"], "signals");
@@ -252,23 +283,137 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
   const walk = <T,>(v: T): T => (typeof v === "string" ? (/^https?:\/\//.test(v) ? v : mark(v)) : Array.isArray(v) ? v.map(walk) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v) as T;
   // Reading order decides the numbers: bottom line first, then down the page.
   const body = { bottomLine: walk(d.bottomLine.map(c)), signals: walk(signals), leftOut: walk(d.leftOut), regulation: walk(regulation), modelNote: walk(d.modelNote), modelGuide: walk(d.modelGuide.map(c)), ideas: walk(d.ideas.map(c)), builders: walk(builders), outlook: walk(outlook) };
-  const soWhat = rest ? await writeSoWhat({ ...d, ...body }, footnotes, log) : null;
-  const issue: AiIssue = { ...d, ...body, soWhat, footnotes, modelNoteSources: keep(d.modelNoteSources), refs, podcasts: pods.length, reviewed: stories.length + kept.sources, cleared: signals.length, dropped, sources: kept.sources, coverage: kept.coverage, partial: !rest };
-  const searches = kept.searches;
-  const data = { data: JSON.parse(JSON.stringify(issue)), model: r.model, searches, generatedAt: new Date() };
-  await db.aiBriefing.upsert({ where: { month }, create: { month, ...data }, update: data });
-  log(`[ai briefing] published ${label}: ${signals.length} signals, ${regulation.length} rules, ${searches} searches${dropped ? `, ${dropped} unsourced rows dropped` : ""}`);
-  return issue;
+  const issue: AiIssue = { ...d, ...body, soWhat: null, footnotes, modelNoteSources: keep(d.modelNoteSources), refs, podcasts: pods.length, reviewed: stories.length + kept.sources, cleared: signals.length, dropped, sources: kept.sources, coverage: kept.coverage, partial: !rest };
+  return finish(issue, r.model, kept.searches, new Date());
 }
 
 /** A stored issue, parsed. */
 export async function aiBriefing(month?: string): Promise<{ month: string; issue: AiIssue; model: string; generatedAt: Date } | null> {
   const row = month ? await db.aiBriefing.findUnique({ where: { month } }) : await db.aiBriefing.findFirst({ orderBy: { month: "desc" } });
-  if (!row) return null;
+  return row ? fromRow(row) : null;
+}
+/** The draft waiting for the owner's review, if there is one (the newest, or a given month's). */
+export async function aiDraft(month?: string): Promise<(NonNullable<Awaited<ReturnType<typeof aiBriefing>>> & { approvals: Record<string, { at: string }> }) | null> {
+  const row = month ? await db.aiBriefingDraft.findUnique({ where: { month } }) : await db.aiBriefingDraft.findFirst({ orderBy: { month: "desc" } });
+  const x = row ? fromRow(row) : null;
+  return x && row ? { ...x, approvals: (row.approvals ?? {}) as Record<string, { at: string }> } : null;
+}
+function fromRow(row: { month: string; data: unknown; model: string; generatedAt: Date }): { month: string; issue: AiIssue; model: string; generatedAt: Date } | null {
   const p = Issue.safeParse(row.data);
   if (!p.success) return null;
   const extra = row.data as Partial<AiIssue>;
-  return { month: row.month, model: row.model, generatedAt: row.generatedAt, issue: { ...p.data, reviewed: extra.reviewed ?? 0, cleared: extra.cleared ?? p.data.signals.length, dropped: extra.dropped ?? 0, sources: extra.sources ?? 0, coverage: extra.coverage ?? [], partial: isPartial(row.data), refs: extra.refs ?? {}, podcasts: extra.podcasts ?? 0, footnotes: extra.footnotes ?? [] } };
+  return { month: row.month, model: row.model, generatedAt: row.generatedAt, issue: { ...p.data, reviewed: extra.reviewed ?? 0, cleared: extra.cleared ?? p.data.signals.length, dropped: extra.dropped ?? 0, sources: extra.sources ?? 0, coverage: extra.coverage ?? [], partial: isPartial(row.data), refs: extra.refs ?? {}, podcasts: extra.podcasts ?? 0, footnotes: extra.footnotes ?? [], modelReview: extra.modelReview ?? null, humanReview: extra.humanReview ?? null } };
+}
+
+/** The sections the owner signs off one by one, in page order; only the ones this issue actually has. */
+export function reviewSections(d: AiIssue): Array<{ id: string; label: string }> {
+  return [
+    d.soWhat?.points.length ? { id: "so-what", label: "So what" } : null,
+    d.bottomLine.length ? { id: "bottom-line", label: "Bottom line" } : null,
+    { id: "signal-log", label: "Signals" },
+    d.regulation.length ? { id: "regulation", label: "Regulation" } : null,
+    d.modelGuide.length ? { id: "models", label: "Models in Copilot" } : null,
+    d.ideas.length ? { id: "ideas", label: "Ideas to try" } : null,
+    d.builders.length ? { id: "builders", label: "What builders say" } : null,
+    { id: "outlook", label: "Outlook" },
+  ].filter((x): x is { id: string; label: string } => !!x);
+}
+
+// ── Model review: a second model checks the writer's draft, a third decides what to change ──
+const REVIEW_MODEL = () => process.env.BRIEFING_REVIEW_MODEL ?? "claude-opus-5-5";
+const EDITOR_MODEL = () => process.env.BRIEFING_EDITOR_MODEL ?? "claude-fable-5-2";
+const PARTS: Record<string, Array<keyof AiIssue>> = { "bottom-line": ["bottomLine"], "signal-log": ["signals", "leftOut"], regulation: ["regulation"], models: ["modelGuide", "modelNote"], ideas: ["ideas"], builders: ["builders"], outlook: ["outlook"] };
+const SECTION_IDS = Object.keys(PARTS);
+const draftText = (d: AiIssue) => SECTION_IDS.map((id) => `## SECTION ${id}\n${JSON.stringify(Object.fromEntries(PARTS[id].map((k) => [k, d[k]])), null, 1)}`).join("\n\n");
+const footText = (d: AiIssue) => (d.footnotes ?? []).map((f) => `[[${f.n}]] ${f.name ? `${f.name} — ` : ""}${f.url}`).join("\n");
+
+const REVIEW_SCHEMA = {
+  type: "object", required: ["sections", "issues"],
+  properties: {
+    sections: { type: "array", description: `One entry per section: ${SECTION_IDS.join(", ")}.`, items: { type: "object", required: ["section", "verdict", "note"], properties: { section: { type: "string", enum: SECTION_IDS }, verdict: { type: "string", enum: ["agree", "disagree"], description: "agree: the section is accurate and fair as written, or needs only minor fixes listed below. disagree: it contains an unsupported or misleading claim that must be fixed before publishing." }, note: { type: "string", description: "One sentence, 30 words or fewer, giving the reason." } } } },
+    issues: { type: "array", maxItems: 20, description: "Specific problems, most serious first. Empty if there are none.", items: { type: "object", required: ["section", "quote", "problem", "severity"], properties: { section: { type: "string", enum: SECTION_IDS }, quote: { type: "string", description: "The exact words from the draft that are the problem, copied character for character, 6 to 40 words." }, problem: { type: "string", description: "What is wrong, 30 words or fewer." }, severity: { type: "string", enum: ["high", "medium", "low"] }, suggestion: { type: "string", description: "The fix you would make, 30 words or fewer." } } } },
+  },
+} as const;
+const REVIEW_SYSTEM = `You are the second reader of a monthly AI briefing written by another AI model for the commercial team (product, sales, underwriting, account management, actuarial, strategy; no IT staff) at a regional New England health insurer. Your job is to catch what the writer got wrong before a person reviews it. Be sceptical and specific. Do not rewrite for style.
+
+You are given the DRAFT (by section), its FOOTNOTES (each [[n]] marker and the page it points to) and the MATERIAL the writer worked from (research notes with the pages they came from, a news list and a podcast list).
+
+Check each section:
+1. Support: is every footnoted sentence backed by what the MATERIAL says about that source? Flag claims that go beyond it, or that cite the wrong source.
+2. Exactness: numbers, dates, names, bill numbers and statuses must match the MATERIAL.
+3. Qualifiers: where the MATERIAL says something is unconfirmed, contested, a target, a headline only or from a secondary source, the draft must still say so.
+4. Internal claims: the draft must never state or imply what the insurer itself does today. Flag any that does.
+5. Reasoning: does each "so what" and each recommended action follow from the facts, or is it a leap?
+6. Podcast claims are opinions: flag any presented as fact, or used alone to support a signal.
+7. Consistency: the same fact must not appear with different numbers or statuses in two sections.
+
+If the MATERIAL does not contain enough to check a claim, say so in the problem ("cannot be checked against the material") with severity low; do not guess. Never use your own memory of events as evidence. Agreeing is a valid result: do not invent problems.`;
+
+const EDIT_SCHEMA = {
+  type: "object", required: ["decisions"],
+  properties: {
+    decisions: { type: "array", description: "One entry per reviewer issue, in the same order, then any fixes of your own.", items: { type: "object", required: ["issue", "decision", "reason"], properties: { issue: { type: "integer", description: "The reviewer issue's number as listed, or -1 for a fix of your own." }, section: { type: "string", enum: SECTION_IDS }, decision: { type: "string", enum: ["accept", "modify", "reject"], description: "accept: the reviewer is right and you make the change. modify: partly right, you make a different change. reject: the draft stands." }, reason: { type: "string", description: "Why, 30 words or fewer." }, find: { type: "string", description: "For accept or modify: the exact text in the draft to replace, copied character for character from ONE text field, long enough to be unique. Omit for reject." }, replace: { type: "string", description: "The text that takes its place. Empty string deletes it." } } } },
+    summary: { type: "string", description: "Two sentences for the human reviewer: what the check found and what you changed." },
+  },
+} as const;
+const EDIT_SYSTEM = `You are the final editor of a monthly AI briefing for the commercial team at a regional New England health insurer. One AI model wrote the DRAFT. A second AI model reviewed it and listed ISSUES. You decide each issue and produce the final text, which a person will then review section by section.
+
+For every issue, check the reviewer's point against the MATERIAL yourself, then accept it, modify it or reject it, with a reason. The reviewer can be wrong: reject points the MATERIAL does not bear out. The writer can be wrong: fix what is unsupported.
+
+Rules for changes:
+- Change as little as possible. Give the exact text to find and the text to put in its place.
+- Never add a fact that is not in the MATERIAL. Never use your own memory of events.
+- Keep footnote markers such as [[7]] on the sentences they support. You may move or delete a marker, or reuse one that already appears in the FOOTNOTES list for a source that supports the sentence. Never invent a marker.
+- If a claim cannot be supported, soften it to what the MATERIAL does support, or delete it.
+- Never state or imply what the insurer itself does today.
+- Plain, short sentences; the actor is the subject.
+You may add fixes of your own (issue -1) only for clear errors the reviewer missed.`;
+
+/** Apply one find-and-replace inside a section's text. It lands only if the text is found in exactly one place. */
+function applyEdit(d: AiIssue, section: string | undefined, find: string, replace: string, known: Set<number>): { issue: AiIssue; applied: boolean } {
+  const keys = (section && PARTS[section]) || SECTION_IDS.flatMap((s) => PARTS[s]);
+  let hits = 0;
+  const count = (v: unknown): void => { if (typeof v === "string") { if (!/^https?:\/\//.test(v)) hits += v.split(find).length - 1; } else if (Array.isArray(v)) v.forEach(count); else if (v && typeof v === "object") Object.values(v).forEach(count); };
+  for (const k of keys) count(d[k]);
+  if (hits !== 1) return { issue: d, applied: false };
+  const clean = (t: string) => t.replace(/\[\[(\d+)\]\]/g, (m, n: string) => (known.has(Number(n)) ? m : "")).replace(/\s*\[S\d+\]/g, "");
+  const swap = <T,>(v: T): T => (typeof v === "string" ? (/^https?:\/\//.test(v) || !v.includes(find) ? v : v.replace(find, clean(replace)).replace(/ {2,}/g, " ").trim()) : Array.isArray(v) ? v.map(swap) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x)])) : v) as T;
+  const next = { ...d } as Record<string, unknown>;
+  for (const k of keys) next[k as string] = swap(d[k]);
+  return { issue: next as AiIssue, applied: true };
+}
+
+/**
+ * The two model passes between the writer and the person. A second model checks the draft against the material and
+ * agrees or disagrees section by section; a third weighs each point and makes the changes. Everything is recorded so
+ * the reviewer on the page can see what was questioned and what was changed.
+ */
+async function modelReview(d: AiIssue, material: string, hadResearch: boolean, log: (m: string) => void): Promise<{ issue: AiIssue; review: ModelReview }> {
+  const base: ModelReview = { reviewer: null, editor: null, at: new Date().toISOString(), hadResearch, sections: [], issues: [] };
+  const user = `# DRAFT\n${draftText(d)}\n\n# FOOTNOTES\n${footText(d)}\n\n# MATERIAL\n${material}`;
+  const r1 = await claudeJson({ label: "ai briefing review (second model)", tool: "record_review", schema: REVIEW_SCHEMA, model: REVIEW_MODEL(), maxTokens: 16_000, timeoutMs: 480_000, system: REVIEW_SYSTEM, user }).catch(() => null);
+  const p1 = z.object({ sections: z.array(z.object({ section: z.string(), verdict: z.enum(["agree", "disagree"]).catch("agree"), note: z.string().catch("") })).catch([]), issues: z.array(z.object({ section: z.string(), quote: z.string(), problem: z.string(), severity: z.enum(["high", "medium", "low"]).catch("medium"), suggestion: z.string().nullish() })).catch([]) }).safeParse(r1?.data);
+  if (!r1 || !p1.success) { log("[ai briefing] the second-model check didn't come back; the draft goes to review without it"); return { issue: d, review: base }; }
+  const review: ModelReview = { ...base, reviewer: r1.model, sections: p1.data.sections.filter((x) => SECTION_IDS.includes(x.section)), issues: p1.data.issues.filter((x) => SECTION_IDS.includes(x.section)).slice(0, 20) };
+  log(`[ai briefing] second model (${r1.model}): ${review.sections.filter((x) => x.verdict === "disagree").length} of ${review.sections.length} sections disputed, ${review.issues.length} points raised`);
+  if (!review.issues.length) return { issue: d, review: { ...review, summary: "The second model raised no points, so nothing was changed." } };
+  const list = review.issues.map((x, i) => `${i}. [${x.section}; ${x.severity}] "${x.quote}"\n   Problem: ${x.problem}${x.suggestion ? `\n   Suggested fix: ${x.suggestion}` : ""}`).join("\n");
+  const r2 = await claudeJson({ label: "ai briefing final edit (third model)", tool: "record_edit", schema: EDIT_SCHEMA, model: EDITOR_MODEL(), maxTokens: 16_000, timeoutMs: 480_000, system: EDIT_SYSTEM, user: `${user}\n\n# ISSUES RAISED BY THE REVIEWER\n${list}` }).catch(() => null);
+  const p2 = z.object({ decisions: z.array(z.object({ issue: z.number().int().catch(-1), section: z.string().nullish(), decision: z.enum(["accept", "modify", "reject"]).catch("reject"), reason: z.string().catch(""), find: z.string().nullish(), replace: z.string().nullish() })).catch([]), summary: z.string().nullish() }).safeParse(r2?.data);
+  if (!r2 || !p2.success) { log("[ai briefing] the third-model edit didn't come back; the reviewer's points are shown unresolved"); return { issue: d, review: { ...review, summary: "The final edit did not run, so the second model's points below are unresolved." } }; }
+  const known = new Set((d.footnotes ?? []).map((f) => f.n));
+  let out = d, changed = 0;
+  for (const x of p2.data.decisions) {
+    const target = x.issue >= 0 ? review.issues[x.issue] : null;
+    const section = target?.section ?? (x.section && SECTION_IDS.includes(x.section) ? x.section : undefined);
+    let applied = false;
+    if (x.decision !== "reject" && x.find && x.find.length >= 8 && x.replace != null) { const a = applyEdit(out, section, x.find, x.replace, known); out = a.issue; applied = a.applied; if (applied) changed++; }
+    const rec = { decision: x.decision, reason: x.reason, applied, after: applied ? (x.replace ?? "") : null };
+    if (target) Object.assign(target, rec);
+    else if (x.decision !== "reject" && section) review.issues.push({ section, quote: x.find ?? "", problem: "Added by the final editor.", severity: "medium", ...rec });
+  }
+  log(`[ai briefing] third model (${r2.model}): ${p2.data.decisions.filter((x) => x.decision !== "reject").length} points acted on, ${changed} changes made to the text`);
+  return { issue: out, review: { ...review, editor: r2.model, summary: p2.data.summary ?? null } };
 }
 
 type SoWhat = NonNullable<AiIssue["soWhat"]>;
@@ -344,13 +489,34 @@ export async function maybeAddSoWhat(log: (m: string) => void): Promise<void> {
 }
 
 let building = 0, lastCheck = 0, podChecked = false;
-export const isBuildingBriefing = () => Date.now() - building < 15 * 60_000;
+export const isBuildingBriefing = () => Date.now() - building < 25 * 60_000;
 /** Start (re)writing this month's issue in the background; it takes several minutes. */
-export function startAiBriefing(fresh = false): boolean {
+export function startAiBriefing(month = monthKey(), mode: "rewrite" | "review" = "rewrite"): boolean {
   if (isBuildingBriefing()) return false;
   building = Date.now();
-  void buildAiBriefing(monthKey(), (m) => console.log(m), { fresh }).catch((e) => console.error(`[ai briefing] failed: ${(e as Error).message}`)).finally(() => { building = 0; });
+  void buildAiBriefing(month, (m) => console.log(m), { review: mode === "review" }).catch((e) => console.error(`[ai briefing] failed: ${(e as Error).message}`)).finally(() => { building = 0; });
   return true;
+}
+/** Record (or withdraw) the owner's sign-off on one section of the draft. */
+export async function markReviewed(month: string, section: string, reviewed: boolean): Promise<Record<string, { at: string }> | null> {
+  const row = await aiDraft(month);
+  if (!row || !reviewSections(row.issue).some((x) => x.id === section)) return null;
+  const approvals = { ...row.approvals };
+  if (reviewed) approvals[section] = { at: new Date().toISOString() }; else delete approvals[section];
+  await db.aiBriefingDraft.update({ where: { month }, data: { approvals } });
+  return approvals;
+}
+/** Publish the draft. Refused (returns the sections still open) until every section has been marked reviewed. */
+export async function publishDraft(month: string, by: string): Promise<{ ok: true } | { ok: false; missing: string[] }> {
+  const row = await db.aiBriefingDraft.findUnique({ where: { month } });
+  const d = row ? await aiDraft(month) : null;
+  if (!row || !d) return { ok: false, missing: ["no draft"] };
+  const missing = reviewSections(d.issue).filter((x) => !d.approvals[x.id]).map((x) => x.label);
+  if (missing.length) return { ok: false, missing };
+  const humanReview: HumanReview = { by, at: new Date().toISOString(), sections: d.approvals };
+  const data = { data: { ...(row.data as Record<string, unknown>), humanReview }, model: row.model, searches: row.searches, generatedAt: row.generatedAt };
+  await db.$transaction([db.aiBriefing.upsert({ where: { month }, create: { month, ...data }, update: data }), db.aiBriefingDraft.delete({ where: { month } })]);
+  return { ok: true };
 }
 /**
  * Background: publish the month's issue on its own. Checked hourly. An issue is written when the current month has
@@ -364,14 +530,15 @@ export async function maybeBuildAiBriefing(log: (m: string) => void): Promise<vo
   lastCheck = Date.now();
   try { await maybeAddSoWhat(log); } catch (e) { log(`[ai briefing] so-what box failed: ${e instanceof Error ? e.message : e}`); }
   const month = monthKey();
-  const [have, last, stories] = await Promise.all([db.aiBriefing.findUnique({ where: { month }, select: { month: true, data: true, generatedAt: true } }), db.aiBriefing.findFirst({ orderBy: { generatedAt: "desc" }, select: { generatedAt: true } }), db.aiNews.count({ where: { relevant: true } })]);
-  // An issue published without its second half (regulation, models, ideas) is finished later from the kept research.
-  if (have && isPartial(have.data) && Date.now() - have.generatedAt.getTime() > 3 * 3600e3) {
+  const [have, draft, last, stories] = await Promise.all([db.aiBriefing.findUnique({ where: { month }, select: { month: true } }), db.aiBriefingDraft.findUnique({ where: { month }, select: { data: true, generatedAt: true } }), db.aiBriefing.findFirst({ orderBy: { generatedAt: "desc" }, select: { generatedAt: true } }), db.aiNews.count({ where: { relevant: true } })]);
+  // A draft written without its second half (regulation, models, ideas) is finished later from the kept research.
+  if (draft && isPartial(draft.data) && Date.now() - draft.generatedAt.getTime() > 3 * 3600e3) {
     building = Date.now();
     try { await buildAiBriefing(month, log, { finish: true }); } finally { building = 0; }
     return;
   }
-  if (have || stories < 10 || (last && Date.now() - last.generatedAt.getTime() < 20 * 864e5)) return;
+  // A new month's issue is written as a draft; it waits for the owner's review and is never published from here.
+  if (have || draft || stories < 10 || (last && Date.now() - last.generatedAt.getTime() < 20 * 864e5)) return;
   building = Date.now();
   try { await buildAiBriefing(month, log); } finally { building = 0; }
 }

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { getSession, hasRole } from "@/lib/auth";
-import { JURISDICTIONS, STAGES, aiBriefing, isBuildingBriefing, linkName, monthLabel, plain, type AiIssue } from "@/lib/aibriefing";
+import { JURISDICTIONS, STAGES, aiBriefing, aiDraft, isBuildingBriefing, linkName, monthLabel, plain, reviewSections, type AiIssue, type ModelReview } from "@/lib/aibriefing";
+import { PublishDraft, ReviewButton } from "@/components/BriefingReview";
 import { RebuildBriefing } from "@/components/RebuildBriefing";
 import { CopyText } from "@/components/CopyText";
 
@@ -28,12 +29,49 @@ function Cites({ urls, refs }: { urls?: string[]; refs?: Record<string, string> 
 }
 function H({ children, sub }: { children: React.ReactNode; sub?: React.ReactNode }) { return <div><h2 className="text-lg font-semibold tracking-tight">{children}</h2>{sub && <p className="text-sm text-stone-500">{sub}</p>}</div>; }
 
+const DECISION = { accept: "Accepted", modify: "Changed differently", reject: "Rejected" } as const;
+/** In a draft: what the second model said about a section, what the third changed, and the owner's sign-off button. */
+function Check({ id, month, done, mr, className = "" }: { id: string; month: string; done: boolean; mr?: ModelReview | null; className?: string }) {
+  const sec = mr?.sections.find((x) => x.section === id), issues = (mr?.issues ?? []).filter((x) => x.section === id);
+  const changed = issues.filter((x) => x.applied).length, stuck = issues.filter((x) => x.decision && x.decision !== "reject" && !x.applied).length;
+  return (
+    <div className={`flex flex-wrap items-start justify-between gap-3 rounded-lg border border-accent bg-accent-soft p-3 text-sm text-ink ${className}`}>
+      <div className="min-w-0 flex-1">
+        <p>
+          {id === "so-what" ? "Written by the first model from the final text, after the check. No second model has read this box." : !mr?.reviewer ? "The second-model check did not run for this draft, so this section is the writer's text unchecked." : <><b>Second model {sec?.verdict === "disagree" ? "disagrees" : "agrees"}.</b> {sec?.note}</>}
+          {issues.length > 0 && <> {issues.length} {issues.length === 1 ? "point" : "points"} raised, {changed} changed by the third model{stuck ? `, ${stuck} accepted but not applied: fix by rewriting or check by hand` : ""}.</>}
+        </p>
+        {issues.length > 0 && (
+          <details className="mt-1.5">
+            <summary className="cursor-pointer text-xs font-medium underline">Show what was questioned</summary>
+            <ul className="mt-2 space-y-2.5 text-xs leading-relaxed">
+              {issues.map((x, i) => (
+                <li key={i} className="border-l-2 border-accent pl-2.5">
+                  <div className="text-stone-600">&ldquo;{plain(x.quote)}&rdquo;</div>
+                  <div><b>Second model ({x.severity}):</b> {x.problem}</div>
+                  <div><b>Third model:</b> {x.decision ? `${DECISION[x.decision]}. ${x.reason ?? ""}` : "No decision recorded."}</div>
+                  {x.applied && <div><b>Now reads:</b> {x.after ? plain(x.after) : "(removed)"}</div>}
+                  {x.decision && x.decision !== "reject" && !x.applied && <div className="font-medium">The change could not be applied automatically. The original text is still in the draft.</div>}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </div>
+      <ReviewButton month={month} section={id} done={done} />
+    </div>
+  );
+}
+
 /** The monthly AI briefing: what changed in AI outside the company that should change what a commercial team does. */
 export default async function AiBriefingPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const session = (await getSession())!;
-  const [months, cur] = await Promise.all([db.aiBriefing.findMany({ orderBy: { month: "desc" }, select: { month: true } }), aiBriefing(sp.m)]);
-  const admin = hasRole(session.role, "OWNER"); // only the workspace owner can have the issue rewritten
+  const admin = hasRole(session.role, "OWNER"); // only the workspace owner can rewrite, review and publish
+  const [months, pub, draft] = await Promise.all([db.aiBriefing.findMany({ orderBy: { month: "desc" }, select: { month: true } }), aiBriefing(sp.m), admin ? aiDraft() : null]);
+  // A draft is shown only to the owner, on request (or when nothing has been published yet). Everyone else sees the published issue.
+  const viewDraft = !!draft && (sp.draft === "1" || !pub);
+  const cur = viewDraft ? draft : pub;
   const reader = session.role === "BRIEFING"; // sees this page and nothing else
   const writing = isBuildingBriefing();
   if (!cur) {
@@ -48,6 +86,11 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
     );
   }
   const { issue: d, month } = cur;
+  const need = viewDraft ? reviewSections(d) : [], okd = viewDraft ? draft!.approvals : {};
+  const left = need.filter((x) => !okd[x.id]).length;
+  const rv = (id: string, className?: string) => (viewDraft && need.some((x) => x.id === id) ? <Check id={id} month={month} done={!!okd[id]} mr={d.modelReview} className={className} /> : null);
+  const day = (t: string | Date) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" });
+  const mr = d.modelReview, acted = (mr?.issues ?? []).filter((x) => x.applied).length;
   const fn = (d.footnotes?.length ?? 0) > 0;
   const order: Sig["stream"][] = ["competitor", "regulation", "capability", "vendor"];
   const signals = d.signals.map((x, i) => ({ ...x, id: `s${i + 1}` })).sort((a, b) => order.indexOf(a.stream) - order.indexOf(b.stream));
@@ -60,17 +103,41 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">AI briefing</p>
           <h1 className="h1">{monthLabel(month)}</h1>
-          <p className="max-w-3xl text-sm text-stone-500">What changed in AI outside the company that should change what a commercial team does. Researched and written by AI on {cur.generatedAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} and published without human review: check the source before acting on anything here.</p>
+          <p className="max-w-3xl text-sm text-stone-500">
+            What changed in AI outside the company that should change what a commercial team does.{" "}
+            {viewDraft ? <>This is a draft that only you can see. One AI model researched and wrote it on {day(cur.generatedAt)}, a second checked it against the sources and a third made the final edit. It is published only after you press &ldquo;I have reviewed this section&rdquo; on every section and then Publish.</>
+              : d.humanReview ? <>How it works: one AI model researches and writes each issue, a second checks it against the sources, and a third makes the final edit. {d.humanReview.by} then reviewed every section and published it on {day(d.humanReview.at)}. Check the source before acting on anything here.</>
+              : <>Researched and written by AI on {day(cur.generatedAt)}. This issue was published before human review was introduced and has not been reviewed by a person: check the source before acting on anything here.</>}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {months.length > 1 && months.map((m) => <Link key={m.month} href={`/ai-watch?m=${m.month}`} className={`rounded-md px-2.5 py-1.5 ${m.month === month ? "bg-ink text-white" : "border border-stone-300 text-stone-700 hover:bg-stone-50"}`}>{monthLabel(m.month).replace(/ (\d{4})$/, " $1")}</Link>)}
-          {admin && month === months[0]?.month && <RebuildBriefing has writing={writing} />}
+          {admin && !viewDraft && month === months[0]?.month && !d.humanReview && !draft && <RebuildBriefing has writing={writing} month={month} mode="review" />}
+          {admin && (viewDraft || month === months[0]?.month) && <RebuildBriefing has writing={writing} month={month} />}
         </div>
       </div>
+
+      {admin && draft && !viewDraft && (
+        <div className="card flex flex-wrap items-center justify-between gap-3 border-accent bg-accent-soft p-4 text-sm text-ink">
+          <span>A draft of {monthLabel(draft.month)} is waiting for your review. Nobody else can see it until you publish it.</span>
+          <Link href="/ai-watch?draft=1" className="btn text-sm">Review the draft</Link>
+        </div>
+      )}
+      {viewDraft && (
+        <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-ink px-4 py-3 text-sm text-white shadow">
+          <div>
+            <b className="text-accent">Draft, not published.</b> {need.length - left} of {need.length} sections reviewed.
+            {mr?.reviewer ? <span className="text-stone-300"> Second model ({mr.reviewer}) raised {mr.issues.length} {mr.issues.length === 1 ? "point" : "points"}; third model ({mr.editor ?? "did not run"}) changed {acted}.{!mr.hadResearch && " The research notes had expired, so the check used the news list only."}</span> : <span className="text-stone-300"> The second-model check did not run.</span>}
+            {mr?.summary && <div className="mt-0.5 text-xs text-stone-300">{mr.summary}</div>}
+          </div>
+          <div className="rounded-md bg-white px-2 py-1.5">{pub && <Link href="/ai-watch" className="mr-2 text-xs text-stone-600 underline">Back to the published issue</Link>}<PublishDraft month={month} ready={left === 0} left={left} /></div>
+        </div>
+      )}
 
       {/* So what: the memo-style top of the issue */}
       {d.soWhat && d.soWhat.points.length > 0 && (
         <section id="so-what" data-toc="So what" className="scroll-mt-6 rounded-xl bg-ink p-6 text-white md:p-7">
+          {rv("so-what", "mb-4")}
           <p className="text-xs font-semibold uppercase tracking-wide text-accent">So what for {d.soWhat.for || "us"}</p>
           <p className="mt-2 max-w-4xl text-lg font-semibold leading-snug md:text-xl"><T t={d.soWhat.lead} dark /></p>
           <dl className="mt-5 grid gap-x-8 gap-y-4 md:grid-cols-2">
@@ -88,6 +155,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       {/* Bottom line */}
       {d.bottomLine.length > 0 && (
         <section id="bottom-line" data-toc="Bottom line" className="scroll-mt-6 grid gap-4 md:grid-cols-3">
+          {rv("bottom-line", "md:col-span-3")}
           {d.bottomLine.slice(0, 3).map((b, i) => (
             <div key={i} className="card p-5">
               <div className="mb-2 flex h-7 w-7 items-center justify-center rounded-full bg-accent text-sm font-semibold text-ink">{i + 1}</div>
@@ -130,6 +198,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       {/* Signal log */}
       <section id="signal-log" data-toc="Signal log" className="scroll-mt-6 space-y-3">
         <H sub="Each one with what it means for a regional commercial carrier, how soon it matters and what to do.">Signal log</H>
+        {rv("signal-log")}
         <div className="card overflow-x-auto">
           <table data-static className="w-full min-w-[820px] text-sm">
             <thead><tr className="border-b border-stone-200 text-left text-xs text-stone-500"><th className="px-4 py-2.5 font-medium">Stream</th><th className="px-4 py-2.5 font-medium">Signal</th><th className="px-4 py-2.5 font-medium">So what for us</th><th className="px-4 py-2.5 font-medium">Horizon</th><th className="px-4 py-2.5 font-medium">Action</th></tr></thead>
@@ -154,6 +223,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       {/* Regulation */}
       {!d.partial && <section id="regulation" data-toc="Regulation" className="scroll-mt-6 space-y-3">
         <H sub="Rules, bills, bulletins and enforcement on AI that touch commercial health insurance, in our four states first.">Regulation</H>
+        {rv("regulation")}
         <div className="card divide-y divide-stone-100">
           {JURISDICTIONS.map((j) => {
             const rows = d.regulation.filter((r) => r.jurisdiction === j);
@@ -178,6 +248,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       {/* Models */}
       {!d.partial && <section id="models" data-toc="Models in Copilot" className="scroll-mt-6 space-y-3">
         <H sub={d.modelNote ? <><T t={d.modelNote} />{!fn && <Cites urls={d.modelNoteSources} refs={d.refs} />}</> : undefined}>Which model for which job, in Copilot</H>
+        {rv("models")}
         {d.modelGuide.length > 0 && (
           <div className="card overflow-x-auto">
             <table data-static className="w-full min-w-[640px] text-sm">
@@ -192,6 +263,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       {d.ideas.length > 0 && (
         <section id="ideas" data-toc="Ideas to try" className="scroll-mt-6 space-y-3">
           <H sub="Use only public information or your own non-member documents, and follow your company's rules on what can go into Copilot.">Ideas to try in Copilot</H>
+          {rv("ideas")}
           <div className="grid gap-4 md:grid-cols-2">
             {d.ideas.map((x, i) => (
               <div key={i} className="card flex flex-col gap-2 p-5">
@@ -210,6 +282,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       {d.builders.length > 0 && (
         <section id="builders" data-toc="What builders say" className="scroll-mt-6 space-y-3">
           <H sub="From the AI podcasts tracked this month. These are what people said, including predictions and opinions, not established facts.">What the builders are saying</H>
+          {rv("builders")}
           <div className="card divide-y divide-stone-100">
             {d.builders.map((b, i) => (
               <div key={i} className="p-4 text-sm">
@@ -224,6 +297,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       {/* Outlook */}
       <section id="outlook" data-toc="Outlook" className="scroll-mt-6 space-y-3">
         <H sub="How the picture moved this month, not just what happened.">What changed in the outlook</H>
+        {rv("outlook")}
         <div className="grid gap-4 md:grid-cols-2">
           {([["Upgraded", d.outlook.upgraded], ["Unchanged", d.outlook.unchanged], ["Downgraded", d.outlook.downgraded]] as const).filter(([, t]) => t?.text).map(([k, t]) => <div key={k} className="card p-5"><h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">{k}</h3><p className="mt-1.5 text-sm text-stone-700"><T t={t!.text} />{!fn && <Cites urls={t!.sourceUrls} refs={d.refs} />}</p></div>)}
           {d.outlook.watchNext.length > 0 && <div className="card p-5"><h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">Watch next month</h3><ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm text-stone-700">{d.outlook.watchNext.map((w, i) => <li key={i}><T t={w.text} />{!fn && <Cites urls={w.sourceUrls} refs={d.refs} />}</li>)}</ul></div>}
@@ -239,7 +313,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
         </section>
       )}
 
-      <p className="border-t border-stone-200 pt-4 text-xs text-stone-500">How this is built: the site screens AI news every few hours; once a month an agent ({cur.model}) researches {d.coverage.length ? d.coverage.join(", ").toLowerCase() : "each topic"} on the web, read {d.sources} pages{d.podcasts ? ` and ${d.podcasts} logged podcast claims` : ""}, and writes this issue. Sentences that state a fact carry a footnote to the page they rest on; sentences without one are the agent&apos;s own reading. Any link that didn&apos;t come from a real search result, the news feed or the podcast log is removed before publishing, along with any signal or rule that rested on it{d.dropped ? ` (${d.dropped} removed this month)` : ""}. It knows nothing about internal plans or pilots.{!reader && <> <Link href="/ai-watch/feed" className="underline">See all AI signals</Link>.</>}</p>
+      <p className="border-t border-stone-200 pt-4 text-xs text-stone-500">How this is built: the site screens AI news every few hours; once a month an agent ({cur.model}) researches {d.coverage.length ? d.coverage.join(", ").toLowerCase() : "each topic"} on the web, read {d.sources} pages{d.podcasts ? ` and ${d.podcasts} logged podcast claims` : ""}, and writes this issue.{mr?.reviewer ? ` A second model (${mr.reviewer}) then checked it against the same material and raised ${mr.issues.length} ${mr.issues.length === 1 ? "point" : "points"}; a third (${mr.editor ?? "not run"}) decided each one and changed the text in ${acted} ${acted === 1 ? "place" : "places"}.` : ""}{d.humanReview ? ` ${d.humanReview.by} reviewed each section before it was published.` : ""} Sentences that state a fact carry a footnote to the page they rest on; sentences without one are the agent&apos;s own reading. Any link that didn&apos;t come from a real search result, the news feed or the podcast log is removed before publishing, along with any signal or rule that rested on it{d.dropped ? ` (${d.dropped} removed this month)` : ""}. It knows nothing about internal plans or pilots.{!reader && <> <Link href="/ai-watch/feed" className="underline">See all AI signals</Link>.</>}</p>
     </div>
   );
 }

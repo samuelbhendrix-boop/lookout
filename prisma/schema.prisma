@@ -1040,3 +1040,14 @@ model AiBriefing {
   searches    Int      @default(0)
   generatedAt DateTime @default(now())
 }
+
+/// An issue of the AI briefing that has been written and model-checked but not yet published: it waits here until the
+/// workspace owner has marked every section reviewed. Publishing copies it to AiBriefing and deletes this row.
+model AiBriefingDraft {
+  month       String   @id // YYYY-MM
+  data        Json
+  model       String
+  searches    Int      @default(0)
+  generatedAt DateTime @default(now())
+  approvals   Json     @default("{}") // section id -> { at }
+}
