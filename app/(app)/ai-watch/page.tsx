@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { getSession, hasRole } from "@/lib/auth";
-import { JURISDICTIONS, STAGES, aiBriefing, aiDraft, isBuildingBriefing, linkName, monthLabel, plain, reviewSections, type AiIssue, type ModelReview } from "@/lib/aibriefing";
+import { JURISDICTIONS, PAUSED_SECTIONS, STAGES, aiBriefing, aiDraft, isBuildingBriefing, linkName, monthLabel, plain, reviewSections, type AiIssue, type ModelReview } from "@/lib/aibriefing";
 import { PublishDraft, ReviewButton } from "@/components/BriefingReview";
 import { RebuildBriefing } from "@/components/RebuildBriefing";
 import { CopyText } from "@/components/CopyText";
@@ -92,6 +92,9 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
   const day = (t: string | Date) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" });
   const mr = d.modelReview, acted = (mr?.issues ?? []).filter((x) => x.applied).length;
   const fn = (d.footnotes?.length ?? 0) > 0;
+  // Sources cited only by a section on hold are left off the list.
+  const visible = { ...d, footnotes: null, modelReview: null, ...(PAUSED_SECTIONS.includes("models") ? { modelGuide: [], modelNote: null } : {}), ...(PAUSED_SECTIONS.includes("ideas") ? { ideas: [] } : {}) };
+  const shownNotes = new Set([...JSON.stringify(visible).matchAll(/\[\[(\d+)\]\]/g)].map((m) => Number(m[1])));
   const order: Sig["stream"][] = ["competitor", "regulation", "capability", "vendor"];
   const signals = d.signals.map((x, i) => ({ ...x, id: `s${i + 1}` })).sort((a, b) => order.indexOf(a.stream) - order.indexOf(b.stream));
   const at = (k: string) => signals.filter((x) => x.stage === k);
@@ -218,7 +221,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
         {d.leftOut && <p className="text-xs text-stone-500">Left out: <T t={d.leftOut} /></p>}
       </section>
 
-      {d.partial && <div className="card border-accent bg-accent-soft p-4 text-sm text-ink">This issue is incomplete: the regulation tracker, model guide and ideas weren&apos;t written because the AI service stopped accepting requests partway through. They will be added automatically from the research already done, or an admin can use “Rewrite this issue”.</div>}
+      {d.partial && <div className="card border-accent bg-accent-soft p-4 text-sm text-ink">This issue is incomplete: the regulation tracker, wasn&apos;t written because the AI service stopped accepting requests partway through. They will be added automatically from the research already done, or an admin can use “Rewrite this issue”.</div>}
 
       {/* Regulation */}
       {!d.partial && <section id="regulation" data-toc="Regulation" className="scroll-mt-6 space-y-3">
@@ -246,7 +249,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       </section>}
 
       {/* Models */}
-      {!d.partial && <section id="models" data-toc="Models in Copilot" className="scroll-mt-6 space-y-3">
+      {!d.partial && !PAUSED_SECTIONS.includes("models") && <section id="models" data-toc="Models in Copilot" className="scroll-mt-6 space-y-3">
         <H sub={d.modelNote ? <><T t={d.modelNote} />{!fn && <Cites urls={d.modelNoteSources} refs={d.refs} />}</> : undefined}>Which model for which job, in Copilot</H>
         {rv("models")}
         {d.modelGuide.length > 0 && (
@@ -260,7 +263,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       </section>}
 
       {/* Ideas */}
-      {d.ideas.length > 0 && (
+      {d.ideas.length > 0 && !PAUSED_SECTIONS.includes("ideas") && (
         <section id="ideas" data-toc="Ideas to try" className="scroll-mt-6 space-y-3">
           <H sub="Use only public information or your own non-member documents, and follow your company's rules on what can go into Copilot.">Ideas to try in Copilot</H>
           {rv("ideas")}
@@ -308,7 +311,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
         <section id="sources" data-toc="Sources" className="scroll-mt-6 space-y-3">
           <H sub="Each raised number in the briefing points here.">Sources</H>
           <ol className="card grid gap-x-8 gap-y-1.5 p-5 text-sm md:grid-cols-2">
-            {d.footnotes!.map((f) => <li key={f.n} id={`fn-${f.n}`} className="flex scroll-mt-4 gap-2 rounded target:bg-accent-soft"><span className="w-6 shrink-0 text-right tabular-nums text-stone-500">{f.n}.</span><a href={f.url} target="_blank" rel="noreferrer" title={f.url} className="min-w-0 break-words underline decoration-stone-300 hover:text-stone-900">{f.name || linkName(d.refs, f.url)}<span className="text-stone-400"> · {host(f.url)}</span></a></li>)}
+            {d.footnotes!.filter((f) => shownNotes.has(f.n)).map((f) => <li key={f.n} id={`fn-${f.n}`} className="flex scroll-mt-4 gap-2 rounded target:bg-accent-soft"><span className="w-6 shrink-0 text-right tabular-nums text-stone-500">{f.n}.</span><a href={f.url} target="_blank" rel="noreferrer" title={f.url} className="min-w-0 break-words underline decoration-stone-300 hover:text-stone-900">{f.name || linkName(d.refs, f.url)}<span className="text-stone-400"> · {host(f.url)}</span></a></li>)}
           </ol>
         </section>
       )}

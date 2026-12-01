@@ -111,6 +111,12 @@ Rules:
 - You know nothing about our internal plans, pilots, policies or current practices. Never state or imply what our company does today (for example, do not say our denials get human review); say what the team should check or prepare instead. Write the outlook as beliefs a regional commercial carrier would reasonably hold, and say what evidence moved them.
 - Plain, specific English. No hype, no filler.`;
 
+/**
+ * Sections on hold: still in the code and in issues already written, but not written for new issues, not shown,
+ * not checked by the second model and not signed off. Empty this list to bring them back.
+ */
+export const PAUSED_SECTIONS: string[] = ["models", "ideas"];
+const paused = (id: string) => PAUSED_SECTIONS.includes(id);
 /** An issue whose second half (regulation, model guide, ideas) never got written. */
 const isPartial = (d: unknown) => { const x = (d ?? {}) as { partial?: boolean; ideas?: unknown[]; regulation?: unknown[]; modelGuide?: unknown[] }; return !!x.partial || (!x.ideas?.length && !x.regulation?.length && !x.modelGuide?.length); };
 type Pod = { claim: string; show: string | null; episode: string | null; date: string | null; link: string | null; speaker: string | null; role: string | null; type: string | null; topics: string[]; view: string | null; verification: string | null; payer: boolean };
@@ -253,7 +259,8 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
   const hasCites = Array.isArray(priorData?.footnotes) && (priorData!.footnotes as unknown[]).length > 0; // an issue written before footnotes is rewritten whole
   const core = priorData && isPartial(priorData) && hasCites && Array.isArray(priorData.signals) && priorData.signals.length ? { data: { bottomLine: priorData.bottomLine, builders: priorData.builders, signals: priorData.signals, leftOut: priorData.leftOut, outlook: priorData.outlook }, model: prior!.model } : await ask("signals", ["bottomLine", "signals", "leftOut", "builders", "outlook"], "signals");
   if (!core) { log("[ai briefing] the signals didn't come back; not publishing"); return null; }
-  const rest = await ask("reference", ["regulation", "modelGuide", "modelNote", "ideas"], "ideas");
+  const refKeys = ["regulation", ...(paused("models") ? [] : ["modelGuide", "modelNote"]), ...(paused("ideas") ? [] : ["ideas"])];
+  const rest = await ask("reference", refKeys, refKeys[refKeys.length - 1]);
   if (!rest) log("[ai briefing] regulation, models and ideas didn't come back; publishing without them");
   const parsed = Issue.safeParse({ ...core.data, ...(rest?.data ?? {}) });
   if (!parsed.success) { log("[ai briefing] the write-up wasn't in the right shape; not publishing"); return null; }
@@ -319,8 +326,8 @@ export function reviewSections(d: AiIssue): Array<{ id: string; label: string }>
     d.bottomLine.length ? { id: "bottom-line", label: "Bottom line" } : null,
     { id: "signal-log", label: "Signals" },
     d.regulation.length ? { id: "regulation", label: "Regulation" } : null,
-    d.modelGuide.length ? { id: "models", label: "Models in Copilot" } : null,
-    d.ideas.length ? { id: "ideas", label: "Ideas to try" } : null,
+    d.modelGuide.length && !paused("models") ? { id: "models", label: "Models in Copilot" } : null,
+    d.ideas.length && !paused("ideas") ? { id: "ideas", label: "Ideas to try" } : null,
     d.builders.length ? { id: "builders", label: "What builders say" } : null,
     { id: "outlook", label: "Outlook" },
   ].filter((x): x is { id: string; label: string } => !!x);
@@ -330,7 +337,7 @@ export function reviewSections(d: AiIssue): Array<{ id: string; label: string }>
 const REVIEW_MODEL = () => process.env.BRIEFING_REVIEW_MODEL ?? "claude-opus-5-5";
 const EDITOR_MODEL = () => process.env.BRIEFING_EDITOR_MODEL ?? "claude-fable-5-2";
 const PARTS: Record<string, Array<keyof AiIssue>> = { "bottom-line": ["bottomLine"], "signal-log": ["signals", "leftOut"], regulation: ["regulation"], models: ["modelGuide", "modelNote"], ideas: ["ideas"], builders: ["builders"], outlook: ["outlook"] };
-const SECTION_IDS = Object.keys(PARTS);
+const SECTION_IDS = Object.keys(PARTS).filter((id) => !paused(id));
 const draftText = (d: AiIssue) => SECTION_IDS.map((id) => `## SECTION ${id}\n${JSON.stringify(Object.fromEntries(PARTS[id].map((k) => [k, d[k]])), null, 1)}`).join("\n\n");
 const footText = (d: AiIssue) => (d.footnotes ?? []).map((f) => `[[${f.n}]] ${f.name ? `${f.name} — ` : ""}${f.url}`).join("\n");
 
