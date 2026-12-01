@@ -19,7 +19,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
   const tab = sp.tab === "brokers" ? "brokers" : "accounts";
   const competitors = await db.competitor.findMany({ where: { workspaceId: session.workspaceId }, select: { id: true, name: true }, orderBy: { name: "asc" } });
   const competitorId = competitors.some((c) => c.id === sp.competitor) ? sp.competitor : undefined;
-  const qs = (o: Record<string, string | undefined>) => `/accounts?${new URLSearchParams(Object.entries({ state, days: String(days), scope, tab, competitor: competitorId, ...o }).filter(([, v]) => v) as [string, string][])}`;
+  const qs = (o: Record<string, string | undefined>) => `${tab === "brokers" ? "/accounts/brokers" : "/accounts"}?${new URLSearchParams(Object.entries({ state, days: String(days), scope, competitor: competitorId, ...o }).filter(([, v]) => v) as [string, string][])}`;
   const chip = (on: boolean) => `rounded px-2 py-1 ${on ? "bg-stone-900 text-white" : "bg-stone-100 hover:bg-stone-200"}`;
 
   const play = tab === "accounts" ? await accountsInPlay(session.workspaceId, { state, days, scope, competitorId }) : null;
@@ -30,8 +30,9 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="h1">Accounts in play</h1>
+        <h1 className="h1">{tab === "brokers" ? "Broker league table" : "Accounts in play"}</h1>
         <DataAsOf datasets={["dol_5500", "urrt", "rates"]} />
+        {tab === "brokers" ? <p className="max-w-3xl text-sm text-stone-500">Which brokers move accounts between carriers, and where each one places most of its book. From the broker named on each plan&apos;s Schedule A.</p> : <>
         <p className="max-w-3xl text-sm text-stone-500">
           Employer groups coming up for renewal, ranked by evidence the account can be won: what the employer&apos;s own filings show (premium per person,
           claims against premium, a new broker) and what its carrier just did (rate increases, lost hospitals). Every reason is listed — hover for the numbers.
@@ -39,33 +40,14 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
         <p className="max-w-3xl text-xs text-stone-500">
           Tested against what happened next in 12,781 insured plan-years of filings (2019 to 2025): about 11% of accounts change carrier in a year. What predicts a move is how recently the
           account last moved, a contract with no claims experience reported, and the carrier&apos;s own record of losing accounts. Checked on years the score had not seen, the top tenth changed carrier
-          20% of the time. A high claims ratio, a low one, a new broker and modest premium rises did not predict a move, so they are shown but don&apos;t raise the score. Rate filings, lost hospitals and
+          19.5% of the time, against 10.8% overall. A high claims ratio, a low one, a new broker and modest premium rises did not predict a move, so they are shown but don&apos;t raise the score. Rate filings, lost hospitals and
           rising negotiated rates are not yet tested. Treat this as a ranked lead list, not a forecast.
         </p>
-        <details className="max-w-3xl text-xs text-stone-600">
-          <summary className="cursor-pointer font-medium text-stone-800 underline">How the score is worked out</summary>
-          <p className="mt-2">Each reason on an account adds or takes points; the score is the total. Green reasons add 2, amber add 1, grey add nothing and red take 1 away. &ldquo;Strong signals&rdquo; means a score of 3 or more.</p>
-          <table className="mt-2 w-full border-collapse text-left" data-static>
-            <thead><tr className="border-b border-stone-200 text-stone-500"><th className="py-1 pr-3 font-medium">Reason</th><th className="py-1 pr-3 font-medium">Points</th><th className="py-1 font-medium">What the filings showed (share changing carrier the next year)</th></tr></thead>
-            <tbody className="divide-y divide-stone-100">
-              <tr><td className="py-1 pr-3">Switched carrier last year</td><td className="pr-3">+2</td><td>15.8%, against 8.4% for accounts four or more years in</td></tr>
-              <tr><td className="py-1 pr-3">Two or three years with the carrier</td><td className="pr-3">+1</td><td>13.3%, against 8.4%</td></tr>
-              <tr><td className="py-1 pr-3">No claims experience reported</td><td className="pr-3">+1</td><td>12.8%, against 6.6% where claims are reported</td></tr>
-              <tr><td className="py-1 pr-3">Carrier loses 15% or more of its accounts a year</td><td className="pr-3">+1</td><td>Carriers range from about 5% to about 20%</td></tr>
-              <tr><td className="py-1 pr-3">Carrier loses 6% or fewer</td><td className="pr-3">−1</td><td>About half the 11% norm</td></tr>
-              <tr><td className="py-1 pr-3">Premium per person up 15% or more</td><td className="pr-3">+1</td><td>6.5%, against 4.4% (weak)</td></tr>
-              <tr><td className="py-1 pr-3">Carrier&apos;s large-group rate increase of 8%+, a lost hospital, or rising negotiated rates</td><td className="pr-3">+1 each</td><td>Not yet tested</td></tr>
-              <tr><td className="py-1 pr-3">Self-funded: admin fee 25%+ above the administrator&apos;s median</td><td className="pr-3">+2</td><td>Not yet tested</td></tr>
-              <tr><td className="py-1 pr-3">High or low claims ratio, new broker, premium up 10–15%, four or more years with the carrier</td><td className="pr-3">0</td><td>No reliable difference; shown for context only</td></tr>
-            </tbody>
-          </table>
-        </details>
+        <p className="text-xs"><Link href="/accounts/score" className="font-medium text-stone-800 underline">How the score is worked out, and how it was tested</Link></p>
+        </>}
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
-        <Link href={qs({ tab: "accounts" })} className={`rounded-full px-2.5 py-1 ${tab === "accounts" ? "bg-stone-900 text-white" : "bg-stone-100 hover:bg-stone-200"}`}>Renewing accounts</Link>
-        <Link href={qs({ tab: "brokers" })} className={`rounded-full px-2.5 py-1 ${tab === "brokers" ? "bg-stone-900 text-white" : "bg-stone-100 hover:bg-stone-200"}`}>Broker league table</Link>
-        <span className="mx-2 text-stone-300">|</span>
         {STATES.map((st) => <Link key={st} href={qs({ state: state === st ? undefined : st })} className={chip(state === st)}>{st}</Link>)}
         {tab === "accounts" && (
           <>

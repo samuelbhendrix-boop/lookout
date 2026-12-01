@@ -36,8 +36,15 @@ const EXTRA: Record<string, string> = {
 const IDENTITIES = Object.entries({ ...CURATED_ISSUER_PATTERNS, ...EXTRA }).map(([name, p]) => ({ name, re: new RegExp(p, "i") }));
 
 /** Group legal-entity names ("CIGNA HEALTH AND LIFE INS CO", "Connecticut General Life") under one carrier. */
+/** Spellings seen in Form 5500 filings that the main patterns miss ("BLUECROSS BLUESHIELD OF MASSACHUSETTS", "BCBS OF MA"). */
+const VARIANTS: Array<[RegExp, string]> = [
+  [/blue ?cross\s*(&|and)?\s*blue ?shield\s*(of\s*)?(ma\b|mass)|\bbcbs\s*(of\s*)?(ma\b|mass)/i, "Blue Cross Blue Shield of Massachusetts"],
+];
 export function canonicalCarrier(text: string): string | null {
-  return IDENTITIES.find((i) => i.re.test(text))?.name ?? null;
+  // A name that is already one of ours stays as it is (some, like "Point32Health", don't match their own filing patterns).
+  const exact = IDENTITIES.find((i) => i.name === text);
+  if (exact) return exact.name;
+  return IDENTITIES.find((i) => i.re.test(text))?.name ?? VARIANTS.find(([re, name]) => re.test(text) && IDENTITIES.some((i) => i.name === name))?.[1] ?? null;
 }
 
 const fmtN = (n: number) => n.toLocaleString("en-US");

@@ -12,7 +12,7 @@ const GROUPS: Array<{ id: string; label: string; links: NavLink[] }> = [
   {
     id: "review", label: "Market review", links: [
       { href: "/updates", label: "Updates" },
-      { href: "/competitors", label: "Competitors", children: [{ href: "/competitors", label: "Overview" }, { href: "/competitors/strategy", label: "Strategy" }, { href: "/competitors/products", label: "Products" }] },
+      { href: "/competitors", label: "Competitors", children: [{ href: "/competitors", label: "Overview" }, { href: "/competitors/strategy", label: "Strategy" }, { href: "/competitors/battlecards", label: "Battlecards" }, { href: "/competitors/products", label: "Products" }] },
       { href: "/market", label: "Market" },
       { href: "/ai-watch", label: "AI watch", children: [{ href: "/ai-watch", label: "Monthly briefing" }, { href: "/ai-watch/feed", label: "All signals" }] },
     ],
@@ -25,7 +25,7 @@ const GROUPS: Array<{ id: string; label: string; links: NavLink[] }> = [
     ],
   },
   { id: "reports", label: "Reports", links: [{ href: "/explore", label: "Data explorer" }, { href: "/reports/launches", label: "Product launches" }, { href: "/reports/filings", label: "State filings (SERFF)" }, { href: "/reports/pack", label: "Monthly pack" }] },
-  { id: "sales", label: "Sales", links: [{ href: "/accounts", label: "In play" }, { href: "/employers", label: "Employers" }] },
+  { id: "sales", label: "Sales", links: [{ href: "/accounts", label: "In play", children: [{ href: "/accounts", label: "Renewing accounts" }, { href: "/accounts/brokers", label: "Broker league table" }, { href: "/accounts/score", label: "How the score works" }] }, { href: "/accounts/flows", label: "Wins and losses" }, { href: "/employers", label: "Employers" }] },
   {
     id: "settings", label: "Settings", links: [
       { href: "/settings", label: "Workspace" },
@@ -109,7 +109,7 @@ export function Nav({ workspaceId, workspace, workspaceIcon, workspaces, email, 
   const side = (on: boolean, sub = false) => `whitespace-nowrap rounded-md px-3 text-sm ${sub ? "py-1.5 md:ml-3" : "py-2"} ${on ? "bg-white font-semibold text-stone-900 ring-1 ring-stone-200" : "text-stone-600 hover:text-stone-900"}`;
   return (
     <>
-      <header className="bg-ink text-white">
+      <header className="bg-ink text-white print:hidden">
         <div className="flex flex-wrap items-center gap-x-7 px-4 md:px-6">
           <Link href={reader ? "/ai-watch" : "/home"} aria-label="Home" className="py-3"><Brand invert /></Link>
           <nav aria-label="Sections" className="order-last flex w-full gap-6 overflow-x-auto md:order-none md:w-auto md:flex-1">
@@ -134,7 +134,7 @@ export function Nav({ workspaceId, workspace, workspaceIcon, workspaces, email, 
       </header>
       <div className="flex-1 md:flex">
         {section && (
-          <aside className="border-b border-stone-200 bg-stone-50 md:w-52 md:shrink-0 md:border-b-0 md:border-r">
+          <aside className="border-b border-stone-200 bg-stone-50 print:hidden md:w-52 md:shrink-0 md:border-b-0 md:border-r">
             <div className="md:sticky md:top-0 md:pb-6">
               <div className="hidden px-6 pb-2 pt-6 text-xs font-semibold text-stone-500 md:block">{section.label}</div>
               <nav aria-label={section.label} className="flex gap-1 overflow-x-auto p-2 md:flex-col md:gap-0.5 md:px-3 md:py-0">
@@ -156,7 +156,7 @@ export function Nav({ workspaceId, workspace, workspaceIcon, workspaces, email, 
           </aside>
         )}
         {!section && reader && toc.length > 1 && (
-          <aside className="hidden border-r border-stone-200 bg-stone-50 md:block md:w-52 md:shrink-0">
+          <aside className="hidden border-r border-stone-200 bg-stone-50 print:hidden md:block md:w-52 md:shrink-0">
             <div className="sticky top-0 pb-6"><div className="px-6 pb-2 pt-6 text-xs font-semibold text-stone-500">On this page</div><div className="px-3">{tocLinks}</div></div>
           </aside>
         )}
