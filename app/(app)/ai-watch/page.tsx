@@ -103,11 +103,11 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
         <H sub={`${d.cleared} signals cleared the filter from about ${d.reviewed} stories and pages reviewed.${busiest.n > 1 ? ` Most land on ${busiest.x.label.toLowerCase()}.` : ""}`}>Signals by value-chain stage</H>
         <div className="card overflow-x-auto p-4">
           <div className="grid min-w-[760px] grid-cols-5 gap-2">
-            {primary.map((st) => {
+            {primary.map((st, i) => {
               const xs = at(st.key);
               return (
                 <div key={st.key} className="flex flex-col gap-2">
-                  <div className={`rounded-md px-3 py-2.5 ${xs.length ? "bg-ink text-white" : "bg-stone-100 text-stone-500"}`}><div className="text-sm font-semibold leading-tight">{st.label}</div><div className="text-xs opacity-80">{xs.length} {xs.length === 1 ? "signal" : "signals"}</div></div>
+                  <div style={{ clipPath: `polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%${i ? ", 14px 50%" : ""})` }} className={`-mr-3 flex h-[68px] flex-col justify-center pr-5 ${i ? "pl-6" : "rounded-l-md pl-3"} ${xs.length ? "bg-ink text-white" : "bg-stone-200 text-stone-600"}`}><div className="text-sm font-semibold leading-tight">{st.label}</div><div className="text-xs opacity-80">{xs.length} {xs.length === 1 ? "signal" : "signals"}</div></div>
                   {xs.map((x) => <a key={x.id} href={`#${x.id}`} className="block rounded-md border border-stone-200 p-2.5 hover:border-stone-400"><Badge a={x.action} /><div className="mt-1 text-sm leading-snug">{plain(x.short)}</div></a>)}
                   {!xs.length && <div className="rounded-md border border-dashed border-stone-200 p-2.5 text-xs text-stone-400">No signals this month</div>}
                 </div>
