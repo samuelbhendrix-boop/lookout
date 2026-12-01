@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
 import type { Role } from "@prisma/client";
 import { db } from "./db";
 
@@ -62,6 +63,13 @@ export async function getSession(): Promise<SessionContext | null> {
     include: { workspace: true },
   });
   if (!membership) return null;
+  if (membership.role === "BRIEFING") {
+    // A briefing reader sees the monthly AI briefing and nothing else: every other page sends them there, and every
+    // API call except signing out and switching workspace is treated as signed out. The path comes from the middleware.
+    const path = (await headers()).get("x-pathname") ?? "/api";
+    if (path.startsWith("/api")) { if (!path.startsWith("/api/v1/auth/")) return null; }
+    else if (path !== BRIEFING_HOME) redirect(BRIEFING_HOME);
+  }
   return {
     userId: session.userId,
     email: session.user.email,
@@ -74,7 +82,8 @@ export async function getSession(): Promise<SessionContext | null> {
   };
 }
 
-const RANK: Record<Role, number> = { VIEWER: 0, ANALYST: 1, ADMIN: 2, OWNER: 3 };
+export const BRIEFING_HOME = "/ai-watch";
+const RANK: Record<Role, number> = { BRIEFING: -1, VIEWER: 0, ANALYST: 1, ADMIN: 2, OWNER: 3 };
 export const hasRole = (actual: Role, min: Role) => RANK[actual] >= RANK[min];
 
 /** Points the current session at another workspace. Caller must have verified membership. */

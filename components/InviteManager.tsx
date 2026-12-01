@@ -48,7 +48,7 @@ export function InviteManager({ invites }: { invites: Invite[] }) {
         <div>
           <label className="label">Role</label>
           <select className="input" name="role" defaultValue="ANALYST">
-            <option value="ADMIN">admin</option><option value="ANALYST">analyst</option><option value="VIEWER">viewer</option>
+            <option value="ADMIN">admin</option><option value="ANALYST">analyst</option><option value="VIEWER">viewer</option><option value="BRIEFING">briefing reader (AI briefing only)</option>
           </select>
         </div>
         <div>

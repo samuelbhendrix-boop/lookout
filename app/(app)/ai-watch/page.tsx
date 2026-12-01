@@ -33,7 +33,8 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
   const sp = await searchParams;
   const session = (await getSession())!;
   const [months, cur] = await Promise.all([db.aiBriefing.findMany({ orderBy: { month: "desc" }, select: { month: true } }), aiBriefing(sp.m)]);
-  const admin = hasRole(session.role, "ADMIN");
+  const admin = hasRole(session.role, "OWNER"); // only the workspace owner can have the issue rewritten
+  const reader = session.role === "BRIEFING"; // sees this page and nothing else
   const writing = isBuildingBriefing();
   if (!cur) {
     return (
@@ -41,7 +42,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
         <h1 className="h1">AI briefing</h1>
         <div className="card space-y-3 p-5 text-sm text-stone-600">
           <p>{writing ? "The first issue is being researched and written now. It takes several minutes; this page will show it when it's done." : "No issue has been published yet. The agent writes one each month on its own from the AI news it has screened and its own web research."}</p>
-          <div className="flex flex-wrap items-center gap-3"><Link href="/ai-watch/feed" className="underline">See all AI signals</Link>{admin && <RebuildBriefing has={false} writing={writing} />}</div>
+          <div className="flex flex-wrap items-center gap-3">{!reader && <Link href="/ai-watch/feed" className="underline">See all AI signals</Link>}{admin && <RebuildBriefing has={false} writing={writing} />}</div>
         </div>
       </div>
     );
@@ -53,7 +54,6 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
   const at = (k: string) => signals.filter((x) => x.stage === k);
   const primary = STAGES.filter((x) => x.primary), support = STAGES.filter((x) => !x.primary);
   const busiest = [...STAGES].map((x) => ({ x, n: at(x.key).length })).sort((a, b) => b.n - a.n)[0];
-  const models = [...new Set(d.benchmarks.flatMap((b) => b.scores.map((x) => x.model)))].slice(0, 6);
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -169,20 +169,6 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
             </table>
           </div>
         )}
-        <h3 className="pt-2 text-sm font-semibold">Benchmarks to monitor</h3>
-        {d.benchmarks.length > 0 ? (
-          <div className="card overflow-x-auto">
-            <table data-static className="w-full min-w-[720px] text-sm tabular-nums">
-              <thead><tr className="border-b border-stone-200 text-left text-xs text-stone-500"><th className="px-4 py-2.5 font-medium">Capability · benchmark</th>{models.map((m) => <th key={m} className="px-3 py-2.5 text-right font-medium">{m}</th>)}<th className="px-4 py-2.5 font-medium">As of</th><th className="px-4 py-2.5 font-medium">Source</th></tr></thead>
-              <tbody className="divide-y divide-stone-100">
-                {d.benchmarks.map((b, i) => (
-                  <tr key={i}><td className="px-4 py-3">{b.capability} · <span className="text-stone-600">{b.benchmark}</span></td>{models.map((m) => <td key={m} className="px-3 py-3 text-right">{b.scores.find((x) => x.model === m)?.score ?? <span className="text-stone-300">—</span>}</td>)}<td className="whitespace-nowrap px-4 py-3 text-xs text-stone-600">{b.asOf ?? ""}</td><td className="px-4 py-3"><Src url={b.sourceUrl} name={b.sourceName || linkName(d.refs, b.sourceUrl)} /></td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : <p className="card p-4 text-sm text-stone-500">No benchmark scores could be sourced this month. Scores are only shown when the research found them on a page it can link to.</p>}
-        <p className="text-xs text-stone-500">Scores are copied as published and are not comparable across benchmarks. Coding benchmarks are left out for this audience. A dash means no score was found for that model.</p>
       </section>}
 
       {/* Ideas */}
@@ -236,7 +222,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
         </section>
       )}
 
-      <p className="border-t border-stone-200 pt-4 text-xs text-stone-500">How this is built: the site screens AI news every few hours; once a month an agent ({cur.model}) researches {d.coverage.length ? d.coverage.join(", ").toLowerCase() : "each topic"} on the web, read {d.sources} pages{d.podcasts ? ` and ${d.podcasts} logged podcast claims` : ""}, and writes this issue. Sentences that state a fact carry a footnote to the page they rest on; sentences without one are the agent&apos;s own reading. Any link that didn&apos;t come from a real search result, the news feed or the podcast log is removed before publishing, along with any signal, rule or benchmark that rested on it{d.dropped ? ` (${d.dropped} removed this month)` : ""}. It knows nothing about internal plans or pilots. <Link href="/ai-watch/feed" className="underline">See all AI signals</Link>.</p>
+      <p className="border-t border-stone-200 pt-4 text-xs text-stone-500">How this is built: the site screens AI news every few hours; once a month an agent ({cur.model}) researches {d.coverage.length ? d.coverage.join(", ").toLowerCase() : "each topic"} on the web, read {d.sources} pages{d.podcasts ? ` and ${d.podcasts} logged podcast claims` : ""}, and writes this issue. Sentences that state a fact carry a footnote to the page they rest on; sentences without one are the agent&apos;s own reading. Any link that didn&apos;t come from a real search result, the news feed or the podcast log is removed before publishing, along with any signal or rule that rested on it{d.dropped ? ` (${d.dropped} removed this month)` : ""}. It knows nothing about internal plans or pilots.{!reader && <> <Link href="/ai-watch/feed" className="underline">See all AI signals</Link>.</>}</p>
     </div>
   );
 }

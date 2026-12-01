@@ -53,7 +53,8 @@ export function Nav({ workspaceId, workspace, workspaceIcon, workspaces, email, 
   const path = usePathname();
   const router = useRouter();
   const current = activeHref(path);
-  const section = GROUPS.find((g) => g.links.some((l) => l.href === current)) ?? null;
+  const reader = role === "BRIEFING"; // sees the monthly AI briefing only: no sections, no sidebar, no settings
+  const section = reader ? null : GROUPS.find((g) => g.links.some((l) => l.href === current)) ?? null;
   async function switchTo(id: string) {
     await api("POST", "/auth/switch", { workspaceId: id });
     router.replace("/home");
@@ -70,15 +71,15 @@ export function Nav({ workspaceId, workspace, workspaceIcon, workspaces, email, 
     <>
       <header className="bg-ink text-white">
         <div className="flex flex-wrap items-center gap-x-7 px-4 md:px-6">
-          <Link href="/home" aria-label="Home" className="py-3"><Brand invert /></Link>
+          <Link href={reader ? "/ai-watch" : "/home"} aria-label="Home" className="py-3"><Brand invert /></Link>
           <nav aria-label="Sections" className="order-last flex w-full gap-6 overflow-x-auto md:order-none md:w-auto md:flex-1">
-            <Link href={HOME.href} className={tab(current === HOME.href)}>Home</Link>
-            {GROUPS.filter((g) => g.id !== "settings").map((g) => (
+            {reader ? <Link href="/ai-watch" className={tab(true)}>AI briefing</Link> : <Link href={HOME.href} className={tab(current === HOME.href)}>Home</Link>}
+            {!reader && GROUPS.filter((g) => g.id !== "settings").map((g) => (
               <Link key={g.id} href={g.links[0].href} aria-current={section?.id === g.id ? "page" : undefined} className={tab(section?.id === g.id)}>{g.label}</Link>
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-4 text-sm">
-            <Link href="/settings" className={section?.id === "settings" ? "font-semibold text-white" : "text-stone-300 hover:text-white"}>Settings</Link>
+            {!reader && <Link href="/settings" className={section?.id === "settings" ? "font-semibold text-white" : "text-stone-300 hover:text-white"}>Settings</Link>}
             {workspaces.length > 1 ? (
               <select aria-label="Switch workspace" className="hidden max-w-40 truncate rounded bg-transparent text-stone-300 outline-none hover:text-white sm:block" value={workspaceId} onChange={(e) => switchTo(e.target.value)}>
                 {workspaces.map((w) => <option key={w.id} value={w.id} className="text-stone-900">{w.name}</option>)}
@@ -86,7 +87,7 @@ export function Nav({ workspaceId, workspace, workspaceIcon, workspaces, email, 
             ) : (
               <span className="hidden items-center gap-2 text-stone-300 sm:flex"><Avatar icon={workspaceIcon} name={workspace} size={20} square />{workspace}</span>
             )}
-            <Link href="/settings/account" title={`Your account · ${userName || email} · ${role.toLowerCase()}`} aria-label="Your account"><Avatar icon={userIcon} name={userName || email} size={24} /></Link>
+            {reader ? <span title={`${userName || email} · briefing reader`}><Avatar icon={userIcon} name={userName || email} size={24} /></span> : <Link href="/settings/account" title={`Your account · ${userName || email} · ${role.toLowerCase()}`} aria-label="Your account"><Avatar icon={userIcon} name={userName || email} size={24} /></Link>}
             <button onClick={logout} className="text-stone-300 hover:text-white">Sign out</button>
           </div>
         </div>

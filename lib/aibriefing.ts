@@ -4,10 +4,10 @@ import { claudeJson, claudeResearch, type ResearchSource } from "./ai";
 
 /**
  * The monthly AI briefing for a commercial health-insurance team. An agent researches four topics on the web
- * (regulation, what payers are doing, models and benchmarks, vendors and capability), reads the month's screened AI
+ * (regulation, what payers are doing, models, vendors and capability), reads the month's screened AI
  * news, and writes one issue in a fixed shape: bottom line, signals placed on the insurer value chain, regulation,
  * a model guide, ideas to try, and how the outlook moved. It publishes on its own, so the guard is mechanical: any
- * signal, rule or benchmark whose link did not come from a real search or the news feed is dropped.
+ * signal or rule whose link did not come from a real search or the news feed is dropped.
  */
 const MODEL = () => process.env.MARKETING_MODEL ?? "claude-sonnet-5-5";
 const WINDOW_DAYS = 35;
@@ -43,7 +43,6 @@ const Issue = z.object({
   modelGuide: z.array(z.object({ job: z.string(), pick: z.string(), why: z.string(), sourceUrls: Urls })).catch([]),
   modelNote: z.string().nullish(),
   modelNoteSources: Urls,
-  benchmarks: z.array(z.object({ capability: z.string(), benchmark: z.string(), scores: z.array(z.object({ model: z.string(), score: z.string() })), asOf: z.string().nullish(), sourceUrl: z.string(), sourceName: z.string().nullish() })).catch([]),
   ideas: z.array(z.object({ title: z.string(), role: z.string(), what: z.string(), prompt: z.string(), effort: z.enum(["low", "medium", "high"]).catch("low"), caution: z.string().nullish(), sourceUrls: Urls })).catch([]),
   outlook: z.object({ upgraded: Cited.nullish(), unchanged: Cited.nullish(), downgraded: Cited.nullish(), watchNext: z.array(Cited).catch([]) }).catch({ watchNext: [] }),
 });
@@ -53,7 +52,7 @@ const s = { type: "string" } as const;
 const cited = (description: string) => ({ type: "object", required: ["text"], properties: { text: { ...s, description } } });
 const SCHEMA = {
   type: "object",
-  required: ["bottomLine", "signals", "leftOut", "regulation", "modelGuide", "benchmarks", "ideas", "outlook"],
+  required: ["bottomLine", "signals", "leftOut", "regulation", "modelGuide", "ideas", "outlook"],
   properties: {
     bottomLine: { type: "array", description: "Exactly three takeaways for the commercial team, most important first. Each must rest on signals below.", items: { type: "object", required: ["title", "text"], properties: { title: { ...s, description: "8 words or fewer, a claim not a topic" }, text: { ...s, description: "Two sentences: what changed and what the commercial team should do about it. Footnote the facts." } } } },
     builders: { type: "array", description: "What the people building AI are saying: 3 to 5 points from the PODCAST list about where AI is heading that a commercial insurance team should know. Use only rows marked \"Stated in episode\". Attribute each to its speaker, say when it is a prediction or opinion rather than a fact, and note if the row is marked Self-interested or Disputed. Empty if no PODCAST list is given.", items: { type: "object", required: ["point", "link"], properties: { point: { ...s, description: "One or two sentences: who said what, and why it matters to an insurer's commercial team." }, speaker: s, show: s, episode: s, kind: { ...s, description: "Claim, Prediction, Data point, Argument or Opinion, as the row says" }, link: { ...s, description: "The row's link, copied exactly" } } } },
@@ -71,7 +70,6 @@ const SCHEMA = {
     regulation: { type: "array", description: "Rules, bills, bulletins and enforcement on AI that touch commercial health insurance. Cover MA, NH, RI and ME first, then at most four Federal or national items. If research found nothing for a state, include no row for it.", items: { type: "object", required: ["jurisdiction", "item", "status", "sourceUrl"], properties: { jurisdiction: { type: "string", enum: JURISDICTIONS }, item: s, status: { ...s, description: "e.g. In effect, Passed, In committee, Proposed, Guidance issued" }, effective: { ...s, description: "Effective or next key date, if stated" }, touches: { ...s, description: "Which commercial functions it touches" }, sourceUrl: s, sourceName: s } } },
     modelGuide: { type: "array", description: "5 to 7 rows: for everyday jobs a non-technical insurance professional does in Microsoft 365 Copilot, which available model family (Claude or GPT) to pick and why. Only name models the research notes confirm are available in Copilot; otherwise say 'Claude' or 'GPT' generically.", items: { type: "object", required: ["job", "pick", "why"], properties: { job: s, pick: s, why: s } } },
     modelNote: { ...s, description: "One or two sentences on what changed in models this month, in plain language." },
-    benchmarks: { type: "array", description: "Up to 6 rows of published benchmark results relevant to knowledge work: knowledge work, business workflows, long-document reading, chart or visual reading, computer use. No coding benchmarks. Only scores that appear in the research notes with a source link. If the notes contain none, return an empty list.", items: { type: "object", required: ["capability", "benchmark", "scores", "sourceUrl"], properties: { capability: s, benchmark: s, scores: { type: "array", items: { type: "object", required: ["model", "score"], properties: { model: s, score: s } } }, asOf: s, sourceUrl: s, sourceName: s } } },
     ideas: { type: "array", description: "3 to 5 things a commercial-team member (product, sales, underwriting, account management, actuarial, strategy) could try this month in Microsoft 365 Copilot using only public information or their own non-member documents.", items: { type: "object", required: ["title", "role", "what", "prompt", "effort"], properties: { title: s, role: { ...s, description: "Who it is for" }, what: { ...s, description: "What it does and why it is worth trying now, two sentences." }, prompt: { ...s, description: "A starter prompt they can paste, with [BRACKETED] placeholders." }, effort: { type: "string", enum: ["low", "medium", "high"] }, caution: { ...s, description: "One data or accuracy caution, if any." } } } },
     outlook: { type: "object", required: ["watchNext"], properties: { upgraded: cited("One belief about AI in commercial insurance this month's evidence strengthens or brings closer, and why."), unchanged: cited("One belief that holds."), downgraded: cited("One belief the evidence weakens."), watchNext: { type: "array", items: cited("One dated thing to watch next month."), description: "Up to 4." } } },
   },
@@ -84,7 +82,7 @@ type Topic = { key: string; label: string; ask: (ctx: { month: string; competito
 const TOPICS: Topic[] = [
   { key: "regulation", label: "Regulation", maxUses: 8, ask: ({ month }) => `As of ${month}, find current rules, bills, regulator bulletins, attorney-general actions and lawsuits about the use of AI or algorithms by health insurers that apply in Massachusetts, New Hampshire, Rhode Island and Maine. Look at each state's insurance regulator and legislature (for example adoption of the NAIC model bulletin on insurers' use of AI, and bills limiting AI in prior authorization, utilization review or medical-necessity denials). Then, briefly, the most important federal or national items for commercial insurers (CMS interoperability and prior authorization API deadlines, federal action on state AI laws, NAIC activity, major court cases on AI claim denials). For each: jurisdiction, what it is, status, effective or next date, which insurer functions it touches, URL.` },
   { key: "payers", label: "Payers", maxUses: 7, ask: ({ month, competitors }) => `Find what health insurers have announced or reported about their own use of AI in roughly the two months before ${month}: deployments, pilots, measured results, earnings-call claims, partnerships, and problems (lawsuits, retractions, regulator findings). Check these carriers first: ${competitors.join(", ")}. Then the largest national carriers. For each item: carrier, what, which function (product and pricing, sales and underwriting, member services, utilization management, claims and appeals, provider network, fraud), any number reported, date, URL.` },
-  { key: "models", label: "Models", maxUses: 7, ask: ({ month }) => `As of ${month}: (1) Which frontier AI models did Anthropic and OpenAI release or update in the last three months, and what is each best at, in plain terms? (2) Which Claude and GPT models can a business user currently choose inside Microsoft 365 Copilot (Copilot chat, Researcher, Copilot Studio), per Microsoft's own pages? (3) Find the latest published scores for the current top Claude and GPT models on benchmarks relevant to office knowledge work: knowledge-work tasks, business workflow or agent tasks, long-document reading, chart or visual understanding, and computer use. Use the official leaderboard or the vendor's own report. For each score give benchmark name, model, score exactly as shown, the date of the result and the URL. Skip coding benchmarks. If a score is not on a page you opened, do not report it.` },
+  { key: "models", label: "Models", maxUses: 5, ask: ({ month }) => `As of ${month}: (1) Which frontier AI models did Anthropic and OpenAI release or update in the last three months, and what is each best at, in plain terms? (2) Which Claude and GPT models can a business user currently choose inside Microsoft 365 Copilot (Copilot chat, Researcher, Copilot Studio), per Microsoft's own pages?` },
   { key: "vendors", label: "Vendors and capability", maxUses: 6, ask: ({ month }) => `Find notable developments in roughly the two months before ${month} from (a) vendors that sell AI to health insurers (prior authorization, claims, call centre and member service, underwriting and broker quoting, provider data, payment integrity): launches, payer customers named, funding or acquisitions involving a payer customer; (b) Microsoft 365 Copilot features that a non-technical business user can now use (agents, Researcher, Excel and PowerPoint features); (c) provider-side AI that changes payer costs (AI coding and documentation, AI-drafted appeals). For each: who, what, date, URL.` },
 ];
 
@@ -92,12 +90,11 @@ const WRITE_SYSTEM = `You write the monthly AI briefing for the commercial team 
 
 Rules:
 - Use only the RESEARCH NOTES, NEWS and PODCAST list given. Never add facts from memory. Footnote as you go: every link in the material has an id in square brackets next to it, like [S14]. End every sentence that states a fact, figure, date or someone's claim with the id of the source it rests on, exactly as shown, for example "…rose 12% in 2026. [S14]" or "[S3][S27]" for two sources. This applies to every text field, including the three bottom-line points. A sentence that is your own implication or advice needs no footnote. Never invent an id; unknown ids are deleted before publishing.
-- PODCAST rows are what people said, not established facts. They belong in "builders" and may inform the outlook, but a podcast claim alone is never a signal. Every signal, regulation row and benchmark row must carry a sourceUrl copied character for character from the notes or the news list; rows with any other link are deleted before publishing.
+- PODCAST rows are what people said, not established facts. They belong in "builders" and may inform the outlook, but a podcast claim alone is never a signal. Every signal and regulation row must carry a sourceUrl copied character for character from the notes or the news list; rows with any other link are deleted before publishing.
 - A signal is one concrete development. Its "soWhat" must be an implication for a regional commercial carrier, never a restatement. If you cannot say what a reader would do differently, leave the item out.
-- Be selective: most items reviewed should not clear the filter. Skip consumer AI launches, funding rounds without a payer customer, and general benchmark news (benchmarks go in their own table).
+- Be selective: most items reviewed should not clear the filter. Skip consumer AI launches, funding rounds without a payer customer, and benchmark news.
 - Place each signal on the one value-chain stage it bears on most. It is fine for stages to have no signals.
 - Regulation: Massachusetts, New Hampshire, Rhode Island and Maine first, then a short federal and national list.
-- Report benchmark scores exactly as the notes give them. Never estimate, convert or fill in a missing score.
 - You know nothing about our internal plans, pilots, policies or current practices. Never state or imply what our company does today (for example, do not say our denials get human review); say what the team should check or prepare instead. Write the outlook as beliefs a regional commercial carrier would reasonably hold, and say what evidence moved them.
 - Plain, specific English. No hype, no filler.`;
 
@@ -216,7 +213,7 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
   const hasCites = Array.isArray(priorData?.footnotes) && (priorData!.footnotes as unknown[]).length > 0; // an issue written before footnotes is rewritten whole
   const core = priorData && isPartial(priorData) && hasCites && Array.isArray(priorData.signals) && priorData.signals.length ? { data: { bottomLine: priorData.bottomLine, builders: priorData.builders, signals: priorData.signals, leftOut: priorData.leftOut, outlook: priorData.outlook }, model: prior!.model } : await ask("signals", ["bottomLine", "signals", "leftOut", "builders", "outlook"], "signals");
   if (!core) { log("[ai briefing] the signals didn't come back; not publishing"); return null; }
-  const rest = await ask("reference", ["regulation", "modelGuide", "modelNote", "benchmarks", "ideas"], "ideas");
+  const rest = await ask("reference", ["regulation", "modelGuide", "modelNote", "ideas"], "ideas");
   if (!rest) log("[ai briefing] regulation, models and ideas didn't come back; publishing without them");
   const parsed = Issue.safeParse({ ...core.data, ...(rest?.data ?? {}) });
   if (!parsed.success) { log("[ai briefing] the write-up wasn't in the right shape; not publishing"); return null; }
@@ -225,10 +222,10 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
   // The guard: a row keeps its place only if its link came from a real search result or the news feed.
   const bare = new Set([...allowed].map((u) => u.split("?")[0]));
   const ok = (u: string) => allowed.has(norm(u)) || bare.has(norm(u).split("?")[0]); // tolerate a dropped tracking parameter, nothing more
-  const before = d.signals.length + d.regulation.length + d.benchmarks.length;
+  const before = d.signals.length + d.regulation.length;
   const podLinks = new Set(pods.map((p) => norm(p.link!))); // a podcast claim alone is never a signal
-  const signals = d.signals.filter((x) => ok(x.sourceUrl) && !podLinks.has(norm(x.sourceUrl))), regulation = d.regulation.filter((x) => ok(x.sourceUrl)), benchmarks = d.benchmarks.filter((x) => ok(x.sourceUrl) && x.scores.length > 0);
-  const dropped = before - signals.length - regulation.length - benchmarks.length;
+  const signals = d.signals.filter((x) => ok(x.sourceUrl) && !podLinks.has(norm(x.sourceUrl))), regulation = d.regulation.filter((x) => ok(x.sourceUrl));
+  const dropped = before - signals.length - regulation.length;
   // Citations on statements get the same treatment: an unknown link is removed, the statement stays.
   const keep = (xs: string[] | undefined) => [...new Set((xs ?? []).filter(ok))].slice(0, 3);
   const c = <T extends { sourceUrls?: string[] }>(x: T): T => ({ ...x, sourceUrls: keep(x.sourceUrls) });
@@ -252,12 +249,12 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
   }).join(""));
   const walk = <T,>(v: T): T => (typeof v === "string" ? (/^https?:\/\//.test(v) ? v : mark(v)) : Array.isArray(v) ? v.map(walk) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v) as T;
   // Reading order decides the numbers: bottom line first, then down the page.
-  const body = { bottomLine: walk(d.bottomLine.map(c)), signals: walk(signals), leftOut: walk(d.leftOut), regulation: walk(regulation), modelNote: walk(d.modelNote), modelGuide: walk(d.modelGuide.map(c)), benchmarks, ideas: walk(d.ideas.map(c)), builders: walk(builders), outlook: walk(outlook) };
+  const body = { bottomLine: walk(d.bottomLine.map(c)), signals: walk(signals), leftOut: walk(d.leftOut), regulation: walk(regulation), modelNote: walk(d.modelNote), modelGuide: walk(d.modelGuide.map(c)), ideas: walk(d.ideas.map(c)), builders: walk(builders), outlook: walk(outlook) };
   const issue: AiIssue = { ...d, ...body, footnotes, modelNoteSources: keep(d.modelNoteSources), refs, podcasts: pods.length, reviewed: stories.length + kept.sources, cleared: signals.length, dropped, sources: kept.sources, coverage: kept.coverage, partial: !rest };
   const searches = kept.searches;
   const data = { data: JSON.parse(JSON.stringify(issue)), model: r.model, searches, generatedAt: new Date() };
   await db.aiBriefing.upsert({ where: { month }, create: { month, ...data }, update: data });
-  log(`[ai briefing] published ${label}: ${signals.length} signals, ${regulation.length} rules, ${benchmarks.length} benchmark rows, ${searches} searches${dropped ? `, ${dropped} unsourced rows dropped` : ""}`);
+  log(`[ai briefing] published ${label}: ${signals.length} signals, ${regulation.length} rules, ${searches} searches${dropped ? `, ${dropped} unsourced rows dropped` : ""}`);
   return issue;
 }
 

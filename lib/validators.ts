@@ -12,7 +12,7 @@ export const SIGNAL_TYPES = [
   "OTHER",
 ] as const;
 export const SIGNAL_STATUSES = ["NEW", "REVIEWED", "ESCALATED", "ARCHIVED"] as const;
-export const ROLES = ["OWNER", "ADMIN", "ANALYST", "VIEWER"] as const;
+export const ROLES = ["OWNER", "ADMIN", "ANALYST", "VIEWER", "BRIEFING"] as const;
 
 const aliasList = z
   .array(z.string().trim().min(1).max(80))
@@ -30,7 +30,7 @@ export const signupSchema = z
   .refine((b) => b.workspaceName || b.inviteToken, { message: "Required", path: ["workspaceName"] });
 
 export const inviteCreate = z.object({
-  role: z.enum(["ADMIN", "ANALYST", "VIEWER"]).default("ANALYST"),
+  role: z.enum(["ADMIN", "ANALYST", "VIEWER", "BRIEFING"]).default("ANALYST"),
   days: z.coerce.number().int().min(1).max(30).default(7),
   maxUses: z.coerce.number().int().min(1).max(500).default(25),
 });
@@ -121,5 +121,5 @@ export const alertRuleUpdate = alertRuleCreate.partial();
 
 export const memberInvite = z.object({
   email: z.string().email().toLowerCase(),
-  role: z.enum(["ADMIN", "ANALYST", "VIEWER"]).default("ANALYST"),
+  role: z.enum(["ADMIN", "ANALYST", "VIEWER", "BRIEFING"]).default("ANALYST"),
 });

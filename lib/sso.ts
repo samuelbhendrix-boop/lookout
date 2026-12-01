@@ -18,7 +18,7 @@ export function ssoConfig() {
     label: process.env.OIDC_LABEL ?? "Sign in with SSO",
     domains: (process.env.OIDC_ALLOWED_DOMAINS ?? "").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean),
     workspaceId: process.env.OIDC_WORKSPACE_ID || null,
-    role: (["OWNER", "ADMIN", "ANALYST", "VIEWER"].includes(role) ? role : "VIEWER") as "OWNER" | "ADMIN" | "ANALYST" | "VIEWER",
+    role: (["OWNER", "ADMIN", "ANALYST", "VIEWER", "BRIEFING"].includes(role) ? role : "VIEWER") as "OWNER" | "ADMIN" | "ANALYST" | "VIEWER" | "BRIEFING",
     redirectUri: `${appUrl()}/api/v1/auth/sso/callback`,
   };
 }

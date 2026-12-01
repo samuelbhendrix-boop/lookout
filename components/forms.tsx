@@ -147,7 +147,7 @@ export function MemberForm() {
       <div>
         <label className="label">Role</label>
         <select className="input" name="role" defaultValue="ANALYST">
-          <option value="ADMIN">admin</option><option value="ANALYST">analyst</option><option value="VIEWER">viewer</option>
+          <option value="ADMIN">admin</option><option value="ANALYST">analyst</option><option value="VIEWER">viewer</option><option value="BRIEFING">briefing reader (AI briefing only)</option>
         </select>
       </div>
       <div className="flex items-end"><button className="btn w-full" disabled={busy}>Add member</button></div>

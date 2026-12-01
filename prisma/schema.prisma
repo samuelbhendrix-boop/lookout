@@ -48,6 +48,7 @@ enum Role {
   ADMIN
   ANALYST
   VIEWER
+  BRIEFING // read-only, and only the monthly AI briefing
 }
 
 model Membership {
