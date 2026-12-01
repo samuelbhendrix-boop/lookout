@@ -13,10 +13,11 @@ export type EventInput = {
   state?: string | null; data?: object; occurredAt: Date;
 };
 
+/** Events from history loaded late (older filing years) are stamped with when they happened, so they don't count as this month's news. */
 export async function writeEvents(events: EventInput[]) {
   let n = 0;
   for (let i = 0; i < events.length; i += 500) {
-    const r = await db.marketEvent.createMany({ data: events.slice(i, i + 500).map((e) => ({ ...e, importance: e.importance ?? 2, data: e.data ?? undefined })), skipDuplicates: true });
+    const r = await db.marketEvent.createMany({ data: events.slice(i, i + 500).map((e) => ({ ...e, importance: e.importance ?? 2, data: e.data ?? undefined, ...(e.occurredAt.getTime() < Date.now() - 2 * 365 * 864e5 ? { createdAt: e.occurredAt } : {}) })), skipDuplicates: true });
     n += r.count;
   }
   return n;

@@ -9,11 +9,15 @@ import { sectorOf } from "./employers";
  * comes from the employer's own Form 5500 history (premium per person, claims vs premium, broker changes) and from
  * what its carrier just did (rate filings, network changes). Every reason is shown; nothing is a prediction.
  *
- * Weights were checked in December 2026 against what the filings show happened next (3,761 insured plan-years, 2023→2024
- * and 2024→2025; about 10% changed carrier in a year). Held up: claims at 92%+ of premium (8.8% changed vs 4.3%, p=0.006)
- * and a premium-per-person rise of 10%+ (8.6% vs 3.5%, p=0.06, small sample). Did not: a new broker (9.3% vs 10.3%) and
- * claims at 70% or less (5.3% vs 4.3%), now weight 0. Wrong sign: accounts that switched the year before switched again
- * more often (16.5% vs 9.2%, p=0.004), now +1 instead of -2. Two transitions is thin; rerun when more years are loaded.
+ * Weights follow a test run in December 2026 against what the filings show happened next: 12,781 insured plan-years,
+ * six year-to-year transitions (2019 to 2025), about 11% changing carrier in a year. Fitted on 2019-2021 and checked on
+ * 2022-2024, the top tenth by this score changed carrier 19.9% of the time against 11.0% overall (the first version of
+ * the score managed 7.0%, worse than chance). What predicts a move: how recently the account last moved (first year
+ * with a carrier 15.8%, years 2-3 13.3%, 4+ years 8.4%), a contract with no claims experience reported (12.8% vs 6.6%),
+ * and the carrier's own record of losing accounts (from about 5% a year to about 20%). What does not, despite sounding
+ * right: a high claims ratio (7.1% vs 6.1%, p=0.30; it looked significant on two years and vanished on six), a low
+ * claims ratio, a new broker (13.4% vs 10.8%, p=0.09) and premium rises under 15%. Those are shown with weight 0.
+ * The carrier-event reasons (rate filings, lost hospitals, rising negotiated rates) have not been tested and carry 1.
  */
 export type Reason = { label: string; detail: string; weight: number };
 export type InPlay = {
@@ -82,7 +86,7 @@ async function planHistories(state: string | null) {
 }
 export async function loadPlanHistories() {
   const plans = await db.employerPlan.findMany({
-    where: { planYearBegin: { gte: new Date("2021-01-01") } },
+    where: { planYearBegin: { gte: new Date("2019-01-01") } },
     select: { id: true, ein: true, planNum: true, sponsor: true, city: true, state: true, naics: true, participants: true, planYearBegin: true, funding: true },
     orderBy: { planYearBegin: "asc" },
   });
@@ -139,12 +143,12 @@ export async function accountsInPlay(workspaceId: string, f: { state?: string; d
     if (lg) {
       const x = (lg.approved ?? lg.requested)!;
       const p = Math.abs(x) < 1 ? x * 100 : x;
-      if (p >= 8) out.push({ label: `Large-group rates +${p.toFixed(1)}%`, detail: `${st} regulator: ${lg.approved != null ? "approved" : "requested"} ${lg.planYear} large-group increase for ${canon}.`, weight: 2 });
+      if (p >= 8) out.push({ label: `Large-group rates +${p.toFixed(1)}%`, detail: `${st} regulator: ${lg.approved != null ? "approved" : "requested"} ${lg.planYear} large-group increase for ${canon}.`, weight: 1 });
     }
     const filings = mine.filter((e) => e.kind === "rate_filing").map((e) => ({ e, p: Number(/([+−-]\d+(?:\.\d+)?)%/.exec(e.title)?.[1].replace("−", "-") ?? NaN) })).filter((x) => x.p >= 8).sort((a, b) => b.p - a.p);
     if (filings[0] && !lg) out.push({ label: `Filed +${filings[0].p.toFixed(0)}% in ${st}`, detail: `${filings[0].e.title}. Individual/small-group filing — directional for larger groups, not their rate.`, weight: 1 });
     const drops = mine.filter((e) => e.kind === "network_drop");
-    if (drops.length) out.push({ label: `Lost ${drops.length} hospital${drops.length === 1 ? "" : "s"}`, detail: drops.slice(0, 3).map((d) => d.title).join("; "), weight: 2 });
+    if (drops.length) out.push({ label: `Lost ${drops.length} hospital${drops.length === 1 ? "" : "s"}`, detail: drops.slice(0, 3).map((d) => d.title).join("; "), weight: 1 });
     const ups = mine.filter((e) => e.kind === "rate_change" && ((e.data as { median?: number } | null)?.median ?? 0) > 0);
     if (ups.length >= 3) out.push({ label: `Paying more at ${ups.length} providers`, detail: `${canon}'s negotiated rates rose at ${ups.length} ${st} providers in the last quarter — cost that reaches premiums.`, weight: 1 });
     return out;
@@ -153,6 +157,18 @@ export async function accountsInPlay(workspaceId: string, f: { state?: string; d
   const { asoAccounts, asoBenchmarks } = await import("./aso");
   const asoBy = new Map((await asoAccounts()).map((a) => [`${a.ein}|${a.planNum}`, a]));
   const asoMedian = new Map((await asoBenchmarks()).filter((b) => b.withFee >= 5).map((b) => [b.admin, b.median!]));
+  // Each carrier's own record: the share of its insured accounts that had a different carrier the next year, all states.
+  const lossRate = new Map<string, { n: number; lost: number }>();
+  for (const { years } of (await planHistories(null)).values()) {
+    const ys = [...years].sort((a, b) => a.year - b.year);
+    for (let i = 0; i + 1 < ys.length; i++) {
+      const a = mainCarrier(ys[i]), b = mainCarrier(ys[i + 1]);
+      if (!a || !b || ys[i + 1].year !== ys[i].year + 1) continue;
+      const x = lossRate.get(a) ?? { n: 0, lost: 0 };
+      x.n++; if (a !== b) x.lost++;
+      lossRate.set(a, x);
+    }
+  }
   const now = new Date();
   const rows: InPlay[] = [];
   let considered = 0, noRenewalInWindow = 0, selfFundedSkipped = 0, staleSkipped = 0;
@@ -191,20 +207,28 @@ export async function accountsInPlay(workspaceId: string, f: { state?: string; d
     // Same carrier both years and a comparable head count, or a census or partial-year change reads as a price change.
     if (pp && ppPrev && Math.abs(c1.pricedPersons / c0!.pricedPersons - 1) < 0.25) {
       const ch = pp / ppPrev - 1;
-      if (ch >= 0.1 && ch < 0.6) reasons.push({ label: `Premium per person +${(ch * 100).toFixed(0)}%`, detail: `$${Math.round(ppPrev).toLocaleString()} → $${Math.round(pp).toLocaleString()} per covered person with ${carrier}, plan year ${prev!.year} → ${cur.year}.`, weight: ch >= 0.15 ? 3 : 2 });
+      if (ch >= 0.1 && ch < 0.6) reasons.push({ label: `Premium per person +${(ch * 100).toFixed(0)}%`, detail: `$${Math.round(ppPrev).toLocaleString()} → $${Math.round(pp).toLocaleString()} per covered person with ${carrier}, plan year ${prev!.year} → ${cur.year}. ${ch >= 0.15 ? "Accounts with a rise this size changed carrier somewhat more often (6.5% vs 4.4%), a weak signal." : "Rises under 15% made no measurable difference to carrier changes."}`, weight: ch >= 0.15 ? 1 : 0 });
     }
     const lr = c1.claimsPremium > 0 ? c1.claims / c1.claimsPremium : null;
     if (lr != null && lr > 0.2 && lr < 2) {
-      if (lr >= 0.92) reasons.push({ label: `Claims ${Math.round(lr * 100)}% of premium`, detail: `${carrier} paid out nearly all it collected in ${cur.year}; expect it to push a large renewal increase. In past filings such groups changed carrier about twice as often (9% vs 4%).`, weight: 2 });
-      else if (lr <= 0.7) reasons.push({ label: `Claims only ${Math.round(lr * 100)}% of premium`, detail: `The group ran well in ${cur.year} — it is likely overpaying. In past filings such groups changed carrier no more often than others (5% vs 4%), so this doesn't raise the score.`, weight: 0 });
+      if (lr >= 0.92) reasons.push({ label: `Claims ${Math.round(lr * 100)}% of premium`, detail: `${carrier} paid out nearly all it collected in ${cur.year}; expect it to push a large renewal increase. Over six years of filings such groups changed carrier barely more often than others (7.1% vs 6.1%), so this doesn't raise the score.`, weight: 0 });
+      else if (lr <= 0.7) reasons.push({ label: `Claims only ${Math.round(lr * 100)}% of premium`, detail: `The group ran well in ${cur.year} — it is likely overpaying. Over six years of filings such groups changed carrier no more often than others (6.4% vs 6.1%), so this doesn't raise the score.`, weight: 0 });
     }
+    if (!aso && lr == null && c1.premium > 0) reasons.push({ label: "No claims experience reported", detail: `Schedule A shows premium but no claims for ${carrier}, typical of a contract not rated on the group's own experience. Such accounts changed carrier about twice as often (12.8% vs 6.6% a year, 2019 to 2025).`, weight: 1 });
     // New only if it matches no broker in any earlier year (a firm that reappears, or was renamed and back, isn't new).
     const earlier = new Set(years.slice(0, -1).flatMap((y) => [...y.brokers]));
     if (prev && prev.brokers.size && cur.brokers.size && ![...cur.brokers].some((b) => [...earlier].some((a) => sameBroker(a, b))))
-      reasons.push({ label: "New broker", detail: `Broker of record changed in ${cur.year}: ${[...prev.brokers].map(nice).join(", ")} → ${[...cur.brokers].map(nice).join(", ")}. In past filings a new broker was not followed by more carrier changes (9% vs 10%), so this doesn't raise the score.`, weight: 0 });
+      reasons.push({ label: "New broker", detail: `Broker of record changed in ${cur.year}: ${[...prev.brokers].map(nice).join(", ")} → ${[...cur.brokers].map(nice).join(", ")}. Over six years a new broker was followed by slightly more carrier changes (13.4% vs 10.8%), not a reliable difference, so this doesn't raise the score.`, weight: 0 });
     const tenure = (() => { let n = 1; for (let i = years.length - 2; i >= 0 && years[i].year === years[i + 1].year - 1 && mainCarrier(years[i]) === carrier; i--) n++; return n; })();
-    if (prev && mainCarrier(prev) && mainCarrier(prev) !== carrier) reasons.push({ label: "Switched last year", detail: `Moved from ${mainCarrier(prev)} to ${carrier} in ${cur.year}. In past filings, accounts that had just moved moved again more often than others (17% vs 9%).`, weight: 1 });
-    else if (tenure >= 3 && years.length >= 3) reasons.push({ label: `${tenure}+ years with carrier`, detail: `Same carrier in every filing since ${cur.year - tenure + 1}. Sticky — but not marketed recently either.`, weight: 0 });
+    if (prev && mainCarrier(prev) && mainCarrier(prev) !== carrier) reasons.push({ label: "Switched last year", detail: `Moved from ${mainCarrier(prev)} to ${carrier} in ${cur.year}. Accounts in their first year with a carrier changed again 15.8% of the time, against 8.4% for accounts four or more years in.`, weight: 2 });
+    else if (!aso && (tenure === 2 || tenure === 3)) reasons.push({ label: `${tenure} years with carrier`, detail: `With ${carrier} since ${cur.year - tenure + 1} in the filings on hand. Accounts two or three years in changed carrier 13.3% of the time, against 8.4% for accounts four or more years in.`, weight: 1 });
+    else if (tenure >= 4) reasons.push({ label: `${tenure}+ years with carrier`, detail: `Same carrier in every filing since ${cur.year - tenure + 1}. Long-standing accounts changed carrier least often (8.4% a year).`, weight: 0 });
+    const rec = aso ? null : lossRate.get(carrier);
+    if (rec && rec.n >= 60) {
+      const r = rec.lost / rec.n;
+      if (r >= 0.15) reasons.push({ label: `${carrier} loses ${Math.round(r * 100)}% a year`, detail: `${rec.lost.toLocaleString()} of ${rec.n.toLocaleString()} of ${carrier}'s insured accounts in these filings had a different carrier the next year, well above the 11% norm.`, weight: 1 });
+      else if (r <= 0.06) reasons.push({ label: `${carrier} loses only ${Math.round(r * 100)}% a year`, detail: `${rec.lost.toLocaleString()} of ${rec.n.toLocaleString()} of ${carrier}'s insured accounts in these filings had a different carrier the next year, about half the 11% norm. Hard to dislodge.`, weight: -1 });
+    }
     // Premium filings don't apply to self-funded accounts; a narrower network does.
     reasons.push(...carrierReasons(carrier, meta.state).filter((r) => !aso || r.label.startsWith("Lost")));
 

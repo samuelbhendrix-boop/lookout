@@ -26,6 +26,11 @@ export const DATASETS: Array<{ dataset: Dataset; year: number; url: string }> = 
   // DOL Form 5500 + Schedule A (employer plans → carrier, broker). "Latest" files are refreshed monthly by DOL;
   // url points at the main form file, schedules are derived from it. Filtered to DOL_STATES on import.
   // https://www.dol.gov/agencies/ebsa/about-ebsa/our-activities/public-disclosure/foia/form-5500-datasets
+  // 2019-2022 are history: they let the accounts-in-play score be tested against what happened next (lib/marketdata/inplay.ts).
+  { dataset: "dol_5500", year: 2019, url: "https://askebsa.dol.gov/FOIA%20Files/2019/Latest/F_5500_2019_Latest.zip" },
+  { dataset: "dol_5500", year: 2020, url: "https://askebsa.dol.gov/FOIA%20Files/2020/Latest/F_5500_2020_Latest.zip" },
+  { dataset: "dol_5500", year: 2021, url: "https://askebsa.dol.gov/FOIA%20Files/2021/Latest/F_5500_2021_Latest.zip" },
+  { dataset: "dol_5500", year: 2022, url: "https://askebsa.dol.gov/FOIA%20Files/2022/Latest/F_5500_2022_Latest.zip" },
   { dataset: "dol_5500", year: 2023, url: "https://askebsa.dol.gov/FOIA%20Files/2023/Latest/F_5500_2023_Latest.zip" },
   { dataset: "dol_5500", year: 2024, url: "https://askebsa.dol.gov/FOIA%20Files/2024/Latest/F_5500_2024_Latest.zip" },
   { dataset: "dol_5500", year: 2025, url: "https://askebsa.dol.gov/FOIA%20Files/2025/Latest/F_5500_2025_Latest.zip" },
