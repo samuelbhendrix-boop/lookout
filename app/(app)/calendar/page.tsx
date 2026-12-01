@@ -5,11 +5,12 @@ import { accountsInPlay } from "@/lib/marketdata/inplay";
 import { REFRESH_DAYS } from "@/lib/marketdata/datasets";
 import { competitorsOf } from "@/lib/homecharts";
 import { aiBriefing, monthLabel, plain } from "@/lib/aibriefing";
+import { Timeline } from "@/components/Timeline";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Calendar" };
 
-type Item = { at: Date; type: "renewal" | "rates" | "data" | "briefing"; title: string; sub?: string; href?: string };
+type Item = { at: Date; type: "renewal" | "rates" | "data" | "briefing"; title: string; sub?: string; href?: string; weight?: number };
 const TYPES: Record<Item["type"], { label: string; tone: string }> = {
   renewal: { label: "Renewal", tone: "bg-accent text-ink" },
   rates: { label: "Rates take effect", tone: "bg-ink text-white" },
@@ -36,7 +37,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   ]);
   const items: Item[] = [];
   for (const r of play.rows.filter((x) => x.score >= 2 && (x.persons ?? x.participants ?? 0) >= 250).sort((a, b) => (b.persons ?? b.participants ?? 0) - (a.persons ?? a.participants ?? 0)).slice(0, 50))
-    items.push({ at: r.renewal, type: "renewal", title: `${r.sponsor} renews with ${r.carrier}`, sub: `${(r.persons ?? r.participants ?? 0).toLocaleString()} covered · score ${r.score} · ${r.state}`, href: `/employers?q=${encodeURIComponent(r.sponsor)}` });
+    items.push({ at: r.renewal, type: "renewal", title: `${r.sponsor} renews with ${r.carrier}`, sub: `${(r.persons ?? r.participants ?? 0).toLocaleString()} covered · score ${r.score} · ${r.state}`, href: `/employers?q=${encodeURIComponent(r.sponsor)}`, weight: r.persons ?? r.participants ?? 0 });
   // One line per competitor and date, naming the states.
   const byKey = new Map<string, { name: string; d: Date; plans: number; states: Map<string, { w: number; e: number }> }>();
   for (const r of rates) {
@@ -47,7 +48,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     const st = x.states.get(r.state) ?? x.states.set(r.state, { w: 0, e: 0 }).get(r.state)!;
     if (r.w != null) { st.w += r.w * r.plans; st.e += r.plans; }
   }
-  for (const x of byKey.values()) items.push({ at: x.d, type: "rates", title: `${x.name}: filed rates take effect`, sub: `${[...x.states.entries()].map(([st, v]) => `${st}${v.e ? ` ${v.w / v.e > 0 ? "+" : ""}${((100 * v.w) / v.e).toFixed(1)}%` : ""}`).join(" · ")} · ${x.plans} plans`, href: "/market" });
+  for (const x of byKey.values()) items.push({ at: x.d, type: "rates", title: `${x.name}: filed rates take effect`, sub: `${[...x.states.entries()].map(([st, v]) => `${st}${v.e ? ` ${v.w / v.e > 0 ? "+" : ""}${((100 * v.w) / v.e).toFixed(1)}%` : ""}`).join(" · ")} · ${x.plans} plans`, href: "/market", weight: x.plans });
   // Data refreshes that fall on the same day are one line.
   const refresh = new Map<string, { d: Date; names: string[] }>();
   const nextBy = new Map<string, Date>();
@@ -67,27 +68,35 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     <div className="max-w-5xl space-y-6">
       <div>
         <h1 className="h1">Calendar</h1>
-        <p className="max-w-3xl text-sm text-stone-500">What is coming in the next seven months: larger renewals at competitors (250 or more covered, score 2 or more), filed rates taking effect, data refreshes and the next briefing. Renewal dates are projected from the policy date in the last filing.</p>
+        <p className="max-w-3xl text-sm text-stone-500">The next seven months on one timeline: larger renewals at competitors (250 or more covered, score 2 or more), filed rates taking effect, data refreshes and the next briefing. Renewal dates are projected from the policy date in the last filing.</p>
       </div>
       <div className="flex flex-wrap gap-1.5 text-xs">
         <Link href="/calendar" className={chip(!only)}>Everything</Link>
         {(Object.keys(TYPES) as Item["type"][]).map((t) => <Link key={t} href={`/calendar?t=${t}`} className={chip(only === t)}>{TYPES[t].label}</Link>)}
       </div>
-      {!shown.length && <div className="card p-6 text-sm text-stone-500">Nothing dated in this window.</div>}
-      {[...months.entries()].map(([m, list]) => (
-        <section key={m} className="space-y-2">
-          <h2 className="text-lg font-semibold tracking-tight">{m} <span className="text-sm font-normal text-stone-400">{list.length}</span></h2>
-          <ul className="card divide-y divide-stone-100 text-sm">
-            {list.map((i, k) => (
-              <li key={k} className="grid grid-cols-[64px_128px_1fr] items-baseline gap-3 px-4 py-2">
-                <span className="tabular-nums text-stone-500">{i.at.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}</span>
-                <span><span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${TYPES[i.type].tone}`}>{TYPES[i.type].label}</span></span>
-                <span>{i.href ? <Link href={i.href} className="font-medium hover:underline">{i.title}</Link> : <span className="font-medium">{i.title}</span>}{i.sub && <span className="block text-xs text-stone-500">{i.sub}</span>}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+      {!shown.length ? <div className="card p-6 text-sm text-stone-500">Nothing dated in this window.</div>
+        : <Timeline items={shown.map((i) => ({ at: i.at.toISOString(), type: i.type, title: i.title, sub: i.sub, href: i.href, weight: i.weight ?? 0 }))} from={today.toISOString()} to={horizon.toISOString()} />}
+      {shown.length > 0 && (
+        <details data-no-toc>
+          <summary className="cursor-pointer text-sm font-medium text-stone-700 hover:text-stone-900">Show everything as a list ({shown.length})</summary>
+          <div className="mt-4 space-y-6">
+          {[...months.entries()].map(([m, list]) => (
+            <section key={m} className="space-y-2">
+              <h2 className="text-lg font-semibold tracking-tight">{m} <span className="text-sm font-normal text-stone-400">{list.length}</span></h2>
+              <ul className="card divide-y divide-stone-100 text-sm">
+                {list.map((i, k) => (
+                  <li key={k} className="grid grid-cols-[64px_128px_1fr] items-baseline gap-3 px-4 py-2">
+                    <span className="tabular-nums text-stone-500">{i.at.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}</span>
+                    <span><span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${TYPES[i.type].tone}`}>{TYPES[i.type].label}</span></span>
+                    <span>{i.href ? <Link href={i.href} className="font-medium hover:underline">{i.title}</Link> : <span className="font-medium">{i.title}</span>}{i.sub && <span className="block text-xs text-stone-500">{i.sub}</span>}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+          </div>
+        </details>
+      )}
       {watch.length > 0 && !only && (
         <section className="space-y-2">
           <h2 className="text-lg font-semibold tracking-tight">Dates to watch from the AI briefing</h2>
