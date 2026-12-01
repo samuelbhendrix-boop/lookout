@@ -36,3 +36,4 @@ body {
 /* Sortable headers (components/TableTools.tsx) */
 th[aria-sort="ascending"]::after { content: " ▲"; font-size: 8px; }
 th[aria-sort="descending"]::after { content: " ▼"; font-size: 8px; }
+html { scroll-behavior: smooth; }

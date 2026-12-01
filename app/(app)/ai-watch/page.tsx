@@ -70,7 +70,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
 
       {/* So what: the memo-style top of the issue */}
       {d.soWhat && d.soWhat.points.length > 0 && (
-        <section className="rounded-xl bg-ink p-6 text-white md:p-7">
+        <section id="so-what" data-toc="So what" className="scroll-mt-6 rounded-xl bg-ink p-6 text-white md:p-7">
           <p className="text-xs font-semibold uppercase tracking-wide text-accent">So what for {d.soWhat.for || "us"}</p>
           <p className="mt-2 max-w-4xl text-lg font-semibold leading-snug md:text-xl"><T t={d.soWhat.lead} dark /></p>
           <dl className="mt-5 grid gap-x-8 gap-y-4 md:grid-cols-2">
@@ -87,7 +87,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
 
       {/* Bottom line */}
       {d.bottomLine.length > 0 && (
-        <section className="grid gap-4 md:grid-cols-3">
+        <section id="bottom-line" data-toc="Bottom line" className="scroll-mt-6 grid gap-4 md:grid-cols-3">
           {d.bottomLine.slice(0, 3).map((b, i) => (
             <div key={i} className="card p-5">
               <div className="mb-2 flex h-7 w-7 items-center justify-center rounded-full bg-accent text-sm font-semibold text-ink">{i + 1}</div>
@@ -99,7 +99,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       )}
 
       {/* Value chain */}
-      <section className="space-y-3">
+      <section id="value-chain" data-toc="Value chain" className="scroll-mt-6 space-y-3">
         <H sub={`${d.cleared} signals cleared the filter from about ${d.reviewed} stories and pages reviewed.${busiest.n > 1 ? ` Most land on ${busiest.x.label.toLowerCase()}.` : ""}`}>Signals by value-chain stage</H>
         <div className="card overflow-x-auto p-4">
           <div className="grid min-w-[760px] grid-cols-5 gap-2">
@@ -128,7 +128,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       </section>
 
       {/* Signal log */}
-      <section className="space-y-3">
+      <section id="signal-log" data-toc="Signal log" className="scroll-mt-6 space-y-3">
         <H sub="Each one with what it means for a regional commercial carrier, how soon it matters and what to do.">Signal log</H>
         <div className="card overflow-x-auto">
           <table data-static className="w-full min-w-[820px] text-sm">
@@ -152,7 +152,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       {d.partial && <div className="card border-accent bg-accent-soft p-4 text-sm text-ink">This issue is incomplete: the regulation tracker, model guide and ideas weren&apos;t written because the AI service stopped accepting requests partway through. They will be added automatically from the research already done, or an admin can use “Rewrite this issue”.</div>}
 
       {/* Regulation */}
-      {!d.partial && <section className="space-y-3">
+      {!d.partial && <section id="regulation" data-toc="Regulation" className="scroll-mt-6 space-y-3">
         <H sub="Rules, bills, bulletins and enforcement on AI that touch commercial health insurance, in our four states first.">Regulation</H>
         <div className="card divide-y divide-stone-100">
           {JURISDICTIONS.map((j) => {
@@ -176,7 +176,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       </section>}
 
       {/* Models */}
-      {!d.partial && <section className="space-y-3">
+      {!d.partial && <section id="models" data-toc="Models in Copilot" className="scroll-mt-6 space-y-3">
         <H sub={d.modelNote ? <><T t={d.modelNote} />{!fn && <Cites urls={d.modelNoteSources} refs={d.refs} />}</> : undefined}>Which model for which job, in Copilot</H>
         {d.modelGuide.length > 0 && (
           <div className="card overflow-x-auto">
@@ -190,7 +190,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
 
       {/* Ideas */}
       {d.ideas.length > 0 && (
-        <section className="space-y-3">
+        <section id="ideas" data-toc="Ideas to try" className="scroll-mt-6 space-y-3">
           <H sub="Use only public information or your own non-member documents, and follow your company's rules on what can go into Copilot.">Ideas to try in Copilot</H>
           <div className="grid gap-4 md:grid-cols-2">
             {d.ideas.map((x, i) => (
@@ -208,7 +208,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
 
       {/* Builders */}
       {d.builders.length > 0 && (
-        <section className="space-y-3">
+        <section id="builders" data-toc="What builders say" className="scroll-mt-6 space-y-3">
           <H sub="From the AI podcasts tracked this month. These are what people said, including predictions and opinions, not established facts.">What the builders are saying</H>
           <div className="card divide-y divide-stone-100">
             {d.builders.map((b, i) => (
@@ -222,7 +222,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       )}
 
       {/* Outlook */}
-      <section className="space-y-3">
+      <section id="outlook" data-toc="Outlook" className="scroll-mt-6 space-y-3">
         <H sub="How the picture moved this month, not just what happened.">What changed in the outlook</H>
         <div className="grid gap-4 md:grid-cols-2">
           {([["Upgraded", d.outlook.upgraded], ["Unchanged", d.outlook.unchanged], ["Downgraded", d.outlook.downgraded]] as const).filter(([, t]) => t?.text).map(([k, t]) => <div key={k} className="card p-5"><h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">{k}</h3><p className="mt-1.5 text-sm text-stone-700"><T t={t!.text} />{!fn && <Cites urls={t!.sourceUrls} refs={d.refs} />}</p></div>)}
@@ -231,7 +231,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       </section>
 
       {fn && (
-        <section className="space-y-3">
+        <section id="sources" data-toc="Sources" className="scroll-mt-6 space-y-3">
           <H sub="Each raised number in the briefing points here.">Sources</H>
           <ol className="card grid gap-x-8 gap-y-1.5 p-5 text-sm md:grid-cols-2">
             {d.footnotes!.map((f) => <li key={f.n} id={`fn-${f.n}`} className="flex scroll-mt-4 gap-2 rounded target:bg-accent-soft"><span className="w-6 shrink-0 text-right tabular-nums text-stone-500">{f.n}.</span><a href={f.url} target="_blank" rel="noreferrer" title={f.url} className="min-w-0 break-words underline decoration-stone-300 hover:text-stone-900">{f.name || linkName(d.refs, f.url)}<span className="text-stone-400"> · {host(f.url)}</span></a></li>)}

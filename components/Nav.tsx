@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { Avatar } from "./Avatar";
 import { Brand } from "./Brand";
@@ -53,6 +54,33 @@ export function Nav({ workspaceId, workspace, workspaceIcon, workspaces, email, 
   const path = usePathname();
   const router = useRouter();
   const current = activeHref(path);
+  // Sections of the page being read: any element in the page marked data-toc is listed under its page in the sidebar,
+  // and the one in view is highlighted.
+  const [toc, setToc] = useState<Array<{ id: string; label: string }>>([]);
+  const [here, setHere] = useState<string | null>(null);
+  useEffect(() => {
+    const main = document.querySelector("main");
+    if (!main) return;
+    const read = () => {
+      const next = [...main.querySelectorAll<HTMLElement>("[data-toc][id]")].map((e) => ({ id: e.id, label: e.dataset.toc ?? e.id }));
+      setToc((cur) => (cur.length === next.length && cur.every((x, i) => x.id === next[i].id) ? cur : next));
+    };
+    const spy = () => {
+      let cur: string | null = null;
+      for (const e of main.querySelectorAll<HTMLElement>("[data-toc][id]")) if (e.getBoundingClientRect().top < 140) cur = e.id;
+      setHere(cur);
+    };
+    read(); spy();
+    const mo = new MutationObserver(read);
+    mo.observe(main, { childList: true, subtree: true });
+    window.addEventListener("scroll", spy, { passive: true });
+    return () => { mo.disconnect(); window.removeEventListener("scroll", spy); };
+  }, [path]);
+  const tocLinks = toc.length > 1 && (
+    <div className="hidden md:ml-6 md:mt-1 md:flex md:flex-col md:border-l md:border-stone-200">
+      {toc.map((t) => <a key={t.id} href={`#${t.id}`} aria-current={here === t.id ? "location" : undefined} className={`-ml-px border-l py-1 pl-3 text-[13px] ${here === t.id ? "border-ink font-medium text-stone-900" : "border-transparent text-stone-500 hover:text-stone-900"}`}>{t.label}</a>)}
+    </div>
+  );
   const reader = role === "BRIEFING"; // sees the monthly AI briefing only: no sections, no sidebar, no settings
   const section = reader ? null : GROUPS.find((g) => g.links.some((l) => l.href === current)) ?? null;
   async function switchTo(id: string) {
@@ -105,14 +133,19 @@ export function Nav({ workspaceId, workspace, workspaceIcon, workspaces, email, 
                   return on && l.children ? (
                     <div key={l.href} className="flex gap-1 md:flex-col md:gap-0.5">
                       <Link href={l.href} className="whitespace-nowrap px-3 py-2 text-sm font-semibold text-stone-900">{l.label}</Link>
-                      {l.children.map((c) => <Link key={c.href} href={c.href} aria-current={child?.href === c.href ? "page" : undefined} className={side(child?.href === c.href, true)}>{c.label}</Link>)}
+                      {l.children.map((c) => <div key={c.href} className="contents md:block"><Link href={c.href} aria-current={child?.href === c.href ? "page" : undefined} className={`${side(child?.href === c.href, true)} md:block`}>{c.label}</Link>{child?.href === c.href && tocLinks}</div>)}
                     </div>
                   ) : (
-                    <Link key={l.href} href={l.href} aria-current={on ? "page" : undefined} className={side(on)}>{l.label}</Link>
+                    <div key={l.href} className="contents md:block"><Link href={l.href} aria-current={on ? "page" : undefined} className={`${side(on)} md:block`}>{l.label}</Link>{on && tocLinks}</div>
                   );
                 })}
               </nav>
             </div>
+          </aside>
+        )}
+        {!section && reader && toc.length > 1 && (
+          <aside className="hidden border-r border-stone-200 bg-stone-50 md:block md:w-52 md:shrink-0">
+            <div className="sticky top-0 pb-6"><div className="px-6 pb-2 pt-6 text-xs font-semibold text-stone-500">On this page</div><div className="px-3">{tocLinks}</div></div>
           </aside>
         )}
         {children}
