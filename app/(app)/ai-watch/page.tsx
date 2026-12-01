@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { getSession, hasRole } from "@/lib/auth";
-import { JURISDICTIONS, STAGES, aiBriefing, isBuildingBriefing, linkName, monthLabel, type AiIssue } from "@/lib/aibriefing";
+import { JURISDICTIONS, STAGES, aiBriefing, isBuildingBriefing, linkName, monthLabel, plain, type AiIssue } from "@/lib/aibriefing";
 import { RebuildBriefing } from "@/components/RebuildBriefing";
 import { CopyText } from "@/components/CopyText";
 
@@ -15,7 +15,13 @@ const STATE: Record<(typeof JURISDICTIONS)[number], string> = { MA: "Massachuset
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "source"; } };
 function Badge({ a }: { a: Sig["action"] }) { return <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${ACTION[a]}`}>{a}</span>; }
 function Src({ url, name }: { url: string; name?: string | null }) { return <a href={url} target="_blank" rel="noreferrer" title={url} className="whitespace-nowrap text-xs text-stone-500 underline decoration-stone-300 hover:text-stone-900">{(name || host(url)).slice(0, 40)}</a>; }
-/** The links a statement rests on, shown as small numbered-free source chips after it. */
+/** Text with its footnotes: each [[n]] marker becomes a small raised number linking to the source list at the foot of the page. */
+function T({ t }: { t?: string | null }) {
+  if (!t) return null;
+  const parts = t.split(/(\[\[\d+\]\])/);
+  return <>{parts.map((x, i) => { const m = /^\[\[(\d+)\]\]$/.exec(x); return m ? <sup key={i} className="ml-0.5"><a href={`#fn-${m[1]}`} className="rounded px-0.5 text-[10px] font-medium text-stone-500 no-underline hover:bg-accent-soft hover:text-ink">{m[1]}</a></sup> : <span key={i}>{x}</span>; })}</>;
+}
+/** The links a statement rests on, as small source chips after it (issues written before footnotes). */
 function Cites({ urls, refs }: { urls?: string[]; refs?: Record<string, string> }) {
   if (!urls?.length) return null;
   return <span className="ml-1 inline-flex flex-wrap gap-x-1.5 align-baseline">{urls.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" title={u} className="whitespace-nowrap rounded bg-stone-100 px-1.5 py-0.5 text-[11px] font-normal text-stone-600 hover:bg-stone-200 hover:text-stone-900">{linkName(refs, u).slice(0, 32)}</a>)}</span>;
@@ -41,6 +47,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
     );
   }
   const { issue: d, month } = cur;
+  const fn = (d.footnotes?.length ?? 0) > 0;
   const order: Sig["stream"][] = ["competitor", "regulation", "capability", "vendor"];
   const signals = d.signals.map((x, i) => ({ ...x, id: `s${i + 1}` })).sort((a, b) => order.indexOf(a.stream) - order.indexOf(b.stream));
   const at = (k: string) => signals.filter((x) => x.stage === k);
@@ -67,8 +74,8 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
           {d.bottomLine.slice(0, 3).map((b, i) => (
             <div key={i} className="card p-5">
               <div className="mb-2 flex h-7 w-7 items-center justify-center rounded-full bg-accent text-sm font-semibold text-ink">{i + 1}</div>
-              <h2 className="font-semibold leading-snug">{b.title}</h2>
-              <p className="mt-1.5 text-sm leading-relaxed text-stone-700">{b.text}<Cites urls={b.sourceUrls} refs={d.refs} /></p>
+              <h2 className="font-semibold leading-snug"><T t={b.title} /></h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-stone-700"><T t={b.text} />{!fn && <Cites urls={b.sourceUrls} refs={d.refs} />}</p>
             </div>
           ))}
         </section>
@@ -84,7 +91,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
               return (
                 <div key={st.key} className="flex flex-col gap-2">
                   <div className={`rounded-md px-3 py-2.5 ${xs.length ? "bg-ink text-white" : "bg-stone-100 text-stone-500"}`}><div className="text-sm font-semibold leading-tight">{st.label}</div><div className="text-xs opacity-80">{xs.length} {xs.length === 1 ? "signal" : "signals"}</div></div>
-                  {xs.map((x) => <a key={x.id} href={`#${x.id}`} className="block rounded-md border border-stone-200 p-2.5 hover:border-stone-400"><Badge a={x.action} /><div className="mt-1 text-sm leading-snug">{x.short}</div></a>)}
+                  {xs.map((x) => <a key={x.id} href={`#${x.id}`} className="block rounded-md border border-stone-200 p-2.5 hover:border-stone-400"><Badge a={x.action} /><div className="mt-1 text-sm leading-snug">{plain(x.short)}</div></a>)}
                   {!xs.length && <div className="rounded-md border border-dashed border-stone-200 p-2.5 text-xs text-stone-400">No signals this month</div>}
                 </div>
               );
@@ -95,7 +102,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
             <div className="grid grid-cols-3 gap-2">
               {support.map((st) => { const xs = at(st.key); return (
                 <div key={st.key} className="text-sm"><span className="font-medium">{st.label}</span> <span className="text-stone-500">({xs.length})</span>
-                  {xs.map((x) => <a key={x.id} href={`#${x.id}`} className="mt-1 flex items-start gap-2 hover:underline"><Badge a={x.action} /><span className="leading-snug">{x.short}</span></a>)}
+                  {xs.map((x) => <a key={x.id} href={`#${x.id}`} className="mt-1 flex items-start gap-2 hover:underline"><Badge a={x.action} /><span className="leading-snug">{plain(x.short)}</span></a>)}
                 </div>); })}
             </div>
           </div>
@@ -113,16 +120,16 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
               {signals.map((x) => (
                 <tr key={x.id} id={x.id} className="scroll-mt-4 align-top target:bg-accent-soft">
                   <td className="px-4 py-3 text-xs font-medium text-stone-600">{STREAM[x.stream]}</td>
-                  <td className="w-[34%] px-4 py-3"><div>{x.signal}</div><div className="mt-1 flex flex-wrap gap-x-2 text-xs text-stone-500">{x.date && <span>{x.date}</span>}<Src url={x.sourceUrl} name={x.sourceName || linkName(d.refs, x.sourceUrl)} /></div></td>
-                  <td className="w-[34%] px-4 py-3 text-stone-700">{x.soWhat}</td>
+                  <td className="w-[34%] px-4 py-3"><div><T t={x.signal} /></div><div className="mt-1 flex flex-wrap gap-x-2 text-xs text-stone-500">{x.date && <span>{x.date}</span>}<Src url={x.sourceUrl} name={x.sourceName || linkName(d.refs, x.sourceUrl)} /></div></td>
+                  <td className="w-[34%] px-4 py-3 text-stone-700"><T t={x.soWhat} /></td>
                   <td className="whitespace-nowrap px-4 py-3 text-stone-600">{x.horizon === "now" ? "Now" : x.horizon}</td>
-                  <td className="px-4 py-3"><Badge a={x.action} />{x.actionNote && <div className="mt-1 text-xs text-stone-600">{x.actionNote}</div>}</td>
+                  <td className="px-4 py-3"><Badge a={x.action} />{x.actionNote && <div className="mt-1 text-xs text-stone-600">{plain(x.actionNote)}</div>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        {d.leftOut && <p className="text-xs text-stone-500">Left out: {d.leftOut}</p>}
+        {d.leftOut && <p className="text-xs text-stone-500">Left out: <T t={d.leftOut} /></p>}
       </section>
 
       {d.partial && <div className="card border-accent bg-accent-soft p-4 text-sm text-ink">This issue is incomplete: the regulation tracker, model guide and ideas weren&apos;t written because the AI service stopped accepting requests partway through. They will be added automatically from the research already done, or an admin can use “Rewrite this issue”.</div>}
@@ -139,8 +146,8 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
                 <div className="min-w-0 flex-1 basis-96 space-y-3">
                   {rows.map((r, i) => (
                     <div key={i} className="text-sm">
-                      <div>{r.item}</div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600"><span className="rounded bg-stone-100 px-1.5 py-0.5 font-medium">{r.status}</span>{r.effective && <span>Key date: {r.effective}</span>}{r.touches && <span>Touches: {r.touches}</span>}<Src url={r.sourceUrl} name={r.sourceName || linkName(d.refs, r.sourceUrl)} /></div>
+                      <div><T t={r.item} /></div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600"><span className="rounded bg-stone-100 px-1.5 py-0.5 font-medium">{plain(r.status)}</span>{r.effective && <span>Key date: {plain(r.effective)}</span>}{r.touches && <span>Touches: {plain(r.touches)}</span>}<Src url={r.sourceUrl} name={r.sourceName || linkName(d.refs, r.sourceUrl)} /></div>
                     </div>
                   ))}
                   {!rows.length && <p className="text-sm text-stone-400">Nothing sourced this month. That means the research found no page to cite, not that there are no rules.</p>}
@@ -153,12 +160,12 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
 
       {/* Models */}
       {!d.partial && <section className="space-y-3">
-        <H sub={d.modelNote ? <>{d.modelNote}<Cites urls={d.modelNoteSources} refs={d.refs} /></> : undefined}>Which model for which job, in Copilot</H>
+        <H sub={d.modelNote ? <><T t={d.modelNote} />{!fn && <Cites urls={d.modelNoteSources} refs={d.refs} />}</> : undefined}>Which model for which job, in Copilot</H>
         {d.modelGuide.length > 0 && (
           <div className="card overflow-x-auto">
             <table data-static className="w-full min-w-[640px] text-sm">
               <thead><tr className="border-b border-stone-200 text-left text-xs text-stone-500"><th className="px-4 py-2.5 font-medium">Job</th><th className="px-4 py-2.5 font-medium">Pick</th><th className="px-4 py-2.5 font-medium">Why</th></tr></thead>
-              <tbody className="divide-y divide-stone-100">{d.modelGuide.map((g, i) => <tr key={i} className="align-top"><td className="px-4 py-3">{g.job}</td><td className="whitespace-nowrap px-4 py-3 font-semibold">{g.pick}</td><td className="px-4 py-3 text-stone-700">{g.why}<Cites urls={g.sourceUrls} refs={d.refs} /></td></tr>)}</tbody>
+              <tbody className="divide-y divide-stone-100">{d.modelGuide.map((g, i) => <tr key={i} className="align-top"><td className="px-4 py-3">{plain(g.job)}</td><td className="whitespace-nowrap px-4 py-3 font-semibold">{plain(g.pick)}</td><td className="px-4 py-3 text-stone-700"><T t={g.why} />{!fn && <Cites urls={g.sourceUrls} refs={d.refs} />}</td></tr>)}</tbody>
             </table>
           </div>
         )}
@@ -185,11 +192,11 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
           <div className="grid gap-4 md:grid-cols-2">
             {d.ideas.map((x, i) => (
               <div key={i} className="card flex flex-col gap-2 p-5">
-                <div className="flex flex-wrap items-center gap-2 text-xs"><span className="rounded bg-accent-soft px-2 py-0.5 font-medium text-ink">{x.role}</span><span className="text-stone-500">{x.effort[0].toUpperCase() + x.effort.slice(1)} effort</span></div>
-                <h3 className="font-semibold leading-snug">{x.title}</h3>
-                <p className="text-sm text-stone-700">{x.what}<Cites urls={x.sourceUrls} refs={d.refs} /></p>
-                <div className="rounded-md bg-stone-50 p-3"><div className="mb-1 flex items-center justify-between text-xs font-semibold text-stone-500">Starter prompt<CopyText text={x.prompt} /></div><p className="whitespace-pre-wrap text-sm text-stone-800">{x.prompt}</p></div>
-                {x.caution && <p className="text-xs text-stone-500">Caution: {x.caution}</p>}
+                <div className="flex flex-wrap items-center gap-2 text-xs"><span className="rounded bg-accent-soft px-2 py-0.5 font-medium text-ink">{plain(x.role)}</span><span className="text-stone-500">{x.effort[0].toUpperCase() + x.effort.slice(1)} effort</span></div>
+                <h3 className="font-semibold leading-snug">{plain(x.title)}</h3>
+                <p className="text-sm text-stone-700"><T t={x.what} />{!fn && <Cites urls={x.sourceUrls} refs={d.refs} />}</p>
+                <div className="rounded-md bg-stone-50 p-3"><div className="mb-1 flex items-center justify-between text-xs font-semibold text-stone-500">Starter prompt<CopyText text={plain(x.prompt)} /></div><p className="whitespace-pre-wrap text-sm text-stone-800">{plain(x.prompt)}</p></div>
+                {x.caution && <p className="text-xs text-stone-500">Caution: <T t={x.caution} /></p>}
               </div>
             ))}
           </div>
@@ -203,7 +210,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
           <div className="card divide-y divide-stone-100">
             {d.builders.map((b, i) => (
               <div key={i} className="p-4 text-sm">
-                <p className="text-stone-800">{b.point}</p>
+                <p className="text-stone-800"><T t={b.point} /></p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-500">{b.kind && <span className="rounded bg-stone-100 px-1.5 py-0.5 font-medium text-stone-700">{b.kind}</span>}{b.speaker && <span>{b.speaker}</span>}<a href={b.link} target="_blank" rel="noreferrer" className="underline decoration-stone-300 hover:text-stone-900">{[b.show, b.episode].filter(Boolean).join(": ").slice(0, 90) || linkName(d.refs, b.link)}</a></div>
               </div>
             ))}
@@ -215,12 +222,21 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       <section className="space-y-3">
         <H sub="How the picture moved this month, not just what happened.">What changed in the outlook</H>
         <div className="grid gap-4 md:grid-cols-2">
-          {([["Upgraded", d.outlook.upgraded], ["Unchanged", d.outlook.unchanged], ["Downgraded", d.outlook.downgraded]] as const).filter(([, t]) => t?.text).map(([k, t]) => <div key={k} className="card p-5"><h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">{k}</h3><p className="mt-1.5 text-sm text-stone-700">{t!.text}<Cites urls={t!.sourceUrls} refs={d.refs} /></p></div>)}
-          {d.outlook.watchNext.length > 0 && <div className="card p-5"><h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">Watch next month</h3><ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm text-stone-700">{d.outlook.watchNext.map((w, i) => <li key={i}>{w.text}<Cites urls={w.sourceUrls} refs={d.refs} /></li>)}</ul></div>}
+          {([["Upgraded", d.outlook.upgraded], ["Unchanged", d.outlook.unchanged], ["Downgraded", d.outlook.downgraded]] as const).filter(([, t]) => t?.text).map(([k, t]) => <div key={k} className="card p-5"><h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">{k}</h3><p className="mt-1.5 text-sm text-stone-700"><T t={t!.text} />{!fn && <Cites urls={t!.sourceUrls} refs={d.refs} />}</p></div>)}
+          {d.outlook.watchNext.length > 0 && <div className="card p-5"><h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">Watch next month</h3><ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm text-stone-700">{d.outlook.watchNext.map((w, i) => <li key={i}><T t={w.text} />{!fn && <Cites urls={w.sourceUrls} refs={d.refs} />}</li>)}</ul></div>}
         </div>
       </section>
 
-      <p className="border-t border-stone-200 pt-4 text-xs text-stone-500">How this is built: the site screens AI news every few hours; once a month an agent ({cur.model}) researches {d.coverage.length ? d.coverage.join(", ").toLowerCase() : "each topic"} on the web, read {d.sources} pages{d.podcasts ? ` and ${d.podcasts} logged podcast claims` : ""}, and writes this issue. Each statement shows the pages it rests on. Any link that didn&apos;t come from a real search result, the news feed or the podcast log is removed before publishing, along with any signal, rule or benchmark that rested on it{d.dropped ? ` (${d.dropped} removed this month)` : ""}. It knows nothing about internal plans or pilots. <Link href="/ai-watch/feed" className="underline">See all AI signals</Link>.</p>
+      {fn && (
+        <section className="space-y-3">
+          <H sub="Each raised number in the briefing points here.">Sources</H>
+          <ol className="card grid gap-x-8 gap-y-1.5 p-5 text-sm md:grid-cols-2">
+            {d.footnotes!.map((f) => <li key={f.n} id={`fn-${f.n}`} className="flex scroll-mt-4 gap-2 rounded target:bg-accent-soft"><span className="w-6 shrink-0 text-right tabular-nums text-stone-500">{f.n}.</span><a href={f.url} target="_blank" rel="noreferrer" title={f.url} className="min-w-0 break-words underline decoration-stone-300 hover:text-stone-900">{f.name || linkName(d.refs, f.url)}<span className="text-stone-400"> · {host(f.url)}</span></a></li>)}
+          </ol>
+        </section>
+      )}
+
+      <p className="border-t border-stone-200 pt-4 text-xs text-stone-500">How this is built: the site screens AI news every few hours; once a month an agent ({cur.model}) researches {d.coverage.length ? d.coverage.join(", ").toLowerCase() : "each topic"} on the web, read {d.sources} pages{d.podcasts ? ` and ${d.podcasts} logged podcast claims` : ""}, and writes this issue. Sentences that state a fact carry a footnote to the page they rest on; sentences without one are the agent&apos;s own reading. Any link that didn&apos;t come from a real search result, the news feed or the podcast log is removed before publishing, along with any signal, rule or benchmark that rested on it{d.dropped ? ` (${d.dropped} removed this month)` : ""}. It knows nothing about internal plans or pilots. <Link href="/ai-watch/feed" className="underline">See all AI signals</Link>.</p>
     </div>
   );
 }

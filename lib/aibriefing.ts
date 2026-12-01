@@ -47,16 +47,15 @@ const Issue = z.object({
   ideas: z.array(z.object({ title: z.string(), role: z.string(), what: z.string(), prompt: z.string(), effort: z.enum(["low", "medium", "high"]).catch("low"), caution: z.string().nullish(), sourceUrls: Urls })).catch([]),
   outlook: z.object({ upgraded: Cited.nullish(), unchanged: Cited.nullish(), downgraded: Cited.nullish(), watchNext: z.array(Cited).catch([]) }).catch({ watchNext: [] }),
 });
-export type AiIssue = z.infer<typeof Issue> & { reviewed: number; cleared: number; dropped: number; sources: number; coverage: string[]; partial?: boolean; refs?: Record<string, string>; podcasts?: number };
+export type AiIssue = z.infer<typeof Issue> & { reviewed: number; cleared: number; dropped: number; sources: number; coverage: string[]; partial?: boolean; refs?: Record<string, string>; podcasts?: number; footnotes?: Array<{ n: number; url: string; name: string }> };
 
 const s = { type: "string" } as const;
-const cite = { type: "array", items: s, description: "1 to 3 links this statement rests on, copied exactly from the research notes, the news list or the podcast list. Empty only if it rests on nothing you can link." } as const;
-const cited = (description: string) => ({ type: "object", required: ["text", "sourceUrls"], properties: { text: { ...s, description }, sourceUrls: cite } });
+const cited = (description: string) => ({ type: "object", required: ["text"], properties: { text: { ...s, description } } });
 const SCHEMA = {
   type: "object",
   required: ["bottomLine", "signals", "leftOut", "regulation", "modelGuide", "benchmarks", "ideas", "outlook"],
   properties: {
-    bottomLine: { type: "array", description: "Exactly three takeaways for the commercial team, most important first. Each must rest on signals below.", items: { type: "object", required: ["title", "text", "sourceUrls"], properties: { title: { ...s, description: "8 words or fewer, a claim not a topic" }, text: { ...s, description: "Two sentences: what changed and what the commercial team should do about it." }, sourceUrls: cite } } },
+    bottomLine: { type: "array", description: "Exactly three takeaways for the commercial team, most important first. Each must rest on signals below.", items: { type: "object", required: ["title", "text"], properties: { title: { ...s, description: "8 words or fewer, a claim not a topic" }, text: { ...s, description: "Two sentences: what changed and what the commercial team should do about it. Footnote the facts." } } } },
     builders: { type: "array", description: "What the people building AI are saying: 3 to 5 points from the PODCAST list about where AI is heading that a commercial insurance team should know. Use only rows marked \"Stated in episode\". Attribute each to its speaker, say when it is a prediction or opinion rather than a fact, and note if the row is marked Self-interested or Disputed. Empty if no PODCAST list is given.", items: { type: "object", required: ["point", "link"], properties: { point: { ...s, description: "One or two sentences: who said what, and why it matters to an insurer's commercial team." }, speaker: s, show: s, episode: s, kind: { ...s, description: "Claim, Prediction, Data point, Argument or Opinion, as the row says" }, link: { ...s, description: "The row's link, copied exactly" } } } },
     signals: {
       type: "array", description: "6 to 12 signals that cleared the filter. Each is one concrete, dated development with a source link copied exactly from the research notes or the news list.",
@@ -70,11 +69,10 @@ const SCHEMA = {
     },
     leftOut: { ...s, description: "One sentence on what kinds of items were reviewed and left out this month." },
     regulation: { type: "array", description: "Rules, bills, bulletins and enforcement on AI that touch commercial health insurance. Cover MA, NH, RI and ME first, then at most four Federal or national items. If research found nothing for a state, include no row for it.", items: { type: "object", required: ["jurisdiction", "item", "status", "sourceUrl"], properties: { jurisdiction: { type: "string", enum: JURISDICTIONS }, item: s, status: { ...s, description: "e.g. In effect, Passed, In committee, Proposed, Guidance issued" }, effective: { ...s, description: "Effective or next key date, if stated" }, touches: { ...s, description: "Which commercial functions it touches" }, sourceUrl: s, sourceName: s } } },
-    modelGuide: { type: "array", description: "5 to 7 rows: for everyday jobs a non-technical insurance professional does in Microsoft 365 Copilot, which available model family (Claude or GPT) to pick and why. Only name models the research notes confirm are available in Copilot; otherwise say 'Claude' or 'GPT' generically.", items: { type: "object", required: ["job", "pick", "why", "sourceUrls"], properties: { job: s, pick: s, why: s, sourceUrls: cite } } },
+    modelGuide: { type: "array", description: "5 to 7 rows: for everyday jobs a non-technical insurance professional does in Microsoft 365 Copilot, which available model family (Claude or GPT) to pick and why. Only name models the research notes confirm are available in Copilot; otherwise say 'Claude' or 'GPT' generically.", items: { type: "object", required: ["job", "pick", "why"], properties: { job: s, pick: s, why: s } } },
     modelNote: { ...s, description: "One or two sentences on what changed in models this month, in plain language." },
-    modelNoteSources: cite,
     benchmarks: { type: "array", description: "Up to 6 rows of published benchmark results relevant to knowledge work: knowledge work, business workflows, long-document reading, chart or visual reading, computer use. No coding benchmarks. Only scores that appear in the research notes with a source link. If the notes contain none, return an empty list.", items: { type: "object", required: ["capability", "benchmark", "scores", "sourceUrl"], properties: { capability: s, benchmark: s, scores: { type: "array", items: { type: "object", required: ["model", "score"], properties: { model: s, score: s } } }, asOf: s, sourceUrl: s, sourceName: s } } },
-    ideas: { type: "array", description: "3 to 5 things a commercial-team member (product, sales, underwriting, account management, actuarial, strategy) could try this month in Microsoft 365 Copilot using only public information or their own non-member documents.", items: { type: "object", required: ["title", "role", "what", "prompt", "effort"], properties: { title: s, role: { ...s, description: "Who it is for" }, what: { ...s, description: "What it does and why it is worth trying now, two sentences." }, prompt: { ...s, description: "A starter prompt they can paste, with [BRACKETED] placeholders." }, effort: { type: "string", enum: ["low", "medium", "high"] }, caution: { ...s, description: "One data or accuracy caution, if any." }, sourceUrls: { ...cite, description: "Links for any product feature or fact the idea relies on; empty if it relies on none." } } } },
+    ideas: { type: "array", description: "3 to 5 things a commercial-team member (product, sales, underwriting, account management, actuarial, strategy) could try this month in Microsoft 365 Copilot using only public information or their own non-member documents.", items: { type: "object", required: ["title", "role", "what", "prompt", "effort"], properties: { title: s, role: { ...s, description: "Who it is for" }, what: { ...s, description: "What it does and why it is worth trying now, two sentences." }, prompt: { ...s, description: "A starter prompt they can paste, with [BRACKETED] placeholders." }, effort: { type: "string", enum: ["low", "medium", "high"] }, caution: { ...s, description: "One data or accuracy caution, if any." } } } },
     outlook: { type: "object", required: ["watchNext"], properties: { upgraded: cited("One belief about AI in commercial insurance this month's evidence strengthens or brings closer, and why."), unchanged: cited("One belief that holds."), downgraded: cited("One belief the evidence weakens."), watchNext: { type: "array", items: cited("One dated thing to watch next month."), description: "Up to 4." } } },
   },
 };
@@ -93,7 +91,7 @@ const TOPICS: Topic[] = [
 const WRITE_SYSTEM = `You write the monthly AI briefing for the commercial team (product, sales, underwriting, account management, actuarial, strategy; no IT staff) at OUR CARRIER, a regional New England health insurer. Readers use Microsoft 365 Copilot with Claude and GPT models. They want to know what changed in AI outside the company that should change what they do.
 
 Rules:
-- Use only the RESEARCH NOTES, NEWS and PODCAST list given. Never add facts from memory. Cite as you go: every statement that makes a factual claim carries the links it rests on in its sourceUrls, copied character for character; links that did not come from the material given are deleted before publishing.
+- Use only the RESEARCH NOTES, NEWS and PODCAST list given. Never add facts from memory. Footnote as you go: every link in the material has an id in square brackets next to it, like [S14]. End every sentence that states a fact, figure, date or someone's claim with the id of the source it rests on, exactly as shown, for example "…rose 12% in 2026. [S14]" or "[S3][S27]" for two sources. This applies to every text field, including the three bottom-line points. A sentence that is your own implication or advice needs no footnote. Never invent an id; unknown ids are deleted before publishing.
 - PODCAST rows are what people said, not established facts. They belong in "builders" and may inform the outlook, but a podcast claim alone is never a signal. Every signal, regulation row and benchmark row must carry a sourceUrl copied character for character from the notes or the news list; rows with any other link are deleted before publishing.
 - A signal is one concrete development. Its "soWhat" must be an implication for a regional commercial carrier, never a restatement. If you cannot say what a reader would do differently, leave the item out.
 - Be selective: most items reviewed should not clear the filter. Skip consumer AI launches, funding rounds without a payer customer, and general benchmark news (benchmarks go in their own table).
@@ -141,6 +139,8 @@ const POD_TOPICS = ["AI labs & models", "Enterprise AI adoption", "AI economics 
 const norm = (u: string) => u.trim().replace(/#.*$/, "").replace(/\/+$/, "").replace(/^http:/, "https:").toLowerCase();
 /** How a link is shown: its stored name (page title, outlet, episode) or its site. */
 export const linkName = (refs: Record<string, string> | undefined, u: string) => { const n = refs?.[norm(u)]; if (n) return n; try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "source"; } };
+/** Footnote markers out of a text (for plain exports and short labels). */
+export const plain = (t: string | null | undefined) => (t ?? "").replace(/\[\[\d+\]\]/g, "");
 export const monthKey = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit" }).format(d).slice(0, 7);
 export const monthLabel = (key: string) => new Date(`${key}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
@@ -166,7 +166,7 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
   const label = monthLabel(month);
   // Research is the expensive part (dozens of searches, a lot of reading), so it is kept for a week: a rewrite, or
   // finishing an issue whose second half failed, reuses it instead of searching again.
-  type Kept = { at: string; notes: string; allowed: string[]; sources: number; searches: number; coverage: string[]; titles?: Record<string, string> };
+  type Kept = { at: string; notes: string; allowed: string[]; sources: number; searches: number; coverage: string[]; titles?: Record<string, string>; urls?: string[] };
   const keepId = `cache:ai-briefing-research:${month}`;
   const keptRow = opts.fresh ? null : await db.rateFile.findUnique({ where: { id: keepId }, select: { stats: true } });
   let kept = (keptRow?.stats ?? null) as Kept | null;
@@ -180,22 +180,26 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
     if (got.length < 2) { log("[ai briefing] too little research came back; not publishing"); return null; }
     const found: ResearchSource[] = got.flatMap((x) => x.r!.sources);
     kept = {
-      at: new Date().toISOString(), sources: found.length, searches: got.reduce((a, x) => a + x.r!.searches, 0), coverage: got.map((x) => x.t.label), allowed: found.map((x) => norm(x.url)), titles: Object.fromEntries(found.filter((x) => x.title).map((x) => [norm(x.url), x.title.slice(0, 80)])),
+      at: new Date().toISOString(), sources: found.length, searches: got.reduce((a, x) => a + x.r!.searches, 0), coverage: got.map((x) => x.t.label), allowed: found.map((x) => norm(x.url)), urls: found.map((x) => x.url), titles: Object.fromEntries(found.filter((x) => x.title).map((x) => [norm(x.url), x.title.slice(0, 80)])),
       notes: got.map((x) => `### RESEARCH NOTES: ${x.t.label}\n${x.r!.text.slice(0, 14_000)}\n\nPages these notes came from:\n${x.r!.sources.slice(0, 40).map((p) => `- ${p.url}${p.title ? ` (${p.title.slice(0, 90)})` : ""}`).join("\n")}`).join("\n\n"),
     };
     const row = { carrier: "_cache", carrierName: "_cache", network: "ai-briefing-research", url: "", status: "cache", stats: JSON.parse(JSON.stringify(kept)), processedAt: new Date() };
     await db.rateFile.upsert({ where: { id: keepId }, create: { id: keepId, ...row }, update: row });
   } else log(`[ai briefing] reusing ${label} research from ${kept.at.slice(0, 10)}`);
+  // Every link gets a short id; the writer footnotes sentences with those ids instead of copying long links.
+  const ids = new Map<string, { id: string; url: string }>();
+  for (const u of [...(kept.urls ?? []), ...stories.map((n) => n.url), ...pods.map((p) => p.link!)]) if (!ids.has(norm(u))) ids.set(norm(u), { id: `S${ids.size + 1}`, url: u });
+  const tag = (u: string) => { const x = ids.get(norm(u)); return x ? `${u} [${x.id}]` : u; };
   const allowed = new Set([...kept.allowed, ...stories.map((n) => norm(n.url)), ...pods.map((p) => norm(p.link!))]);
-  const podText = pods.map((p) => `- ${p.date ?? "undated"} | ${p.show ?? "podcast"}: ${p.episode ?? ""} | ${p.speaker ?? "speaker unclear"}${p.role ? ` (${p.role})` : ""} | ${p.type ?? "Claim"} | ${p.view ?? ""}${p.verification && p.verification !== "Unverified" ? ` | ${p.verification}` : ""} | ${p.claim.slice(0, 420)} | ${p.link}`).join("\n");
-  const notes = kept.notes;
-  const newsText = stories.map((n) => `- ${n.publishedAt?.toISOString().slice(0, 10) ?? "undated"} | ${n.category ?? ""} | impact ${n.impact ?? 1} | ${n.title}${n.outlet ? ` (${n.outlet})` : ""}${n.why ? ` | ${n.why}` : ""} | ${n.url}`).join("\n");
+  const podText = pods.map((p) => `- ${p.date ?? "undated"} | ${p.show ?? "podcast"}: ${p.episode ?? ""} | ${p.speaker ?? "speaker unclear"}${p.role ? ` (${p.role})` : ""} | ${p.type ?? "Claim"} | ${p.view ?? ""}${p.verification && p.verification !== "Unverified" ? ` | ${p.verification}` : ""} | ${p.claim.slice(0, 420)} | ${tag(p.link!)}`).join("\n");
+  const notes = kept.notes.replace(/https?:\/\/[^\s)>\]]+/g, (u) => tag(u));
+  const newsText = stories.map((n) => `- ${n.publishedAt?.toISOString().slice(0, 10) ?? "undated"} | ${n.category ?? ""} | impact ${n.impact ?? 1} | ${n.title}${n.outlet ? ` (${n.outlet})` : ""}${n.why ? ` | ${n.why}` : ""} | ${tag(n.url)}`).join("\n");
 
   // Written in two halves. This model can't be forced to answer with the tool, so it may think first, and a single
   // reply holding the whole issue ran out of room before the signals were written.
   const P = SCHEMA.properties as Record<string, unknown>;
   const part = (keys: string[]) => ({ type: "object", required: keys.filter((k) => k !== "modelNote"), properties: Object.fromEntries(keys.map((k) => [k, P[k]])) });
-  const input = `ISSUE: ${label}\nOUR CARRIER: ${us}\nCARRIERS WE TRACK: ${competitors.join(", ")}\n\n${notes}\n\n### NEWS (screened AI stories from the last ${WINDOW_DAYS} days; one line each, link last)\n${newsText}${pods.length ? `\n\n### PODCAST (claims logged from AI podcasts in the last ${WINDOW_DAYS} days; date | show: episode | speaker | type | basis | claim | link)\n${podText}` : ""}`;
+  const input = `ISSUE: ${label}\nOUR CARRIER: ${us}\nCARRIERS WE TRACK: ${competitors.join(", ")}\n\n${notes}\n\n### NEWS (screened AI stories from the last ${WINDOW_DAYS} days; one line each, link and its id last)\n${newsText}${pods.length ? `\n\n### PODCAST (claims logged from AI podcasts in the last ${WINDOW_DAYS} days; date | show: episode | speaker | type | basis | claim | link [id])\n${podText}` : ""}`;
   const ask = async (name: string, keys: string[], need: string): Promise<{ data: Record<string, unknown>; model: string } | null> => {
     for (let attempt = 0; attempt < 2; attempt++) {
       const r = await claudeJson({ label: `ai briefing write-up (${name})`, tool: "record_briefing", schema: part(keys), model: MODEL(), maxTokens: 20_000, timeoutMs: 480_000, system: `${WRITE_SYSTEM}\n\nIn this reply write only these parts of the issue: ${keys.join(", ")}.`, user: input }).catch(() => null);
@@ -209,7 +213,7 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
   // Finishing a half-written issue keeps the signals it already published and only writes the missing half.
   const prior = opts.finish ? await db.aiBriefing.findUnique({ where: { month } }) : null;
   const priorData = prior?.data as (Record<string, unknown> & { partial?: boolean }) | undefined;
-  const hasCites = Array.isArray(priorData?.bottomLine) && (priorData!.bottomLine as Array<{ sourceUrls?: string[] }>).some((b) => b.sourceUrls?.length);
+  const hasCites = Array.isArray(priorData?.footnotes) && (priorData!.footnotes as unknown[]).length > 0; // an issue written before footnotes is rewritten whole
   const core = priorData && isPartial(priorData) && hasCites && Array.isArray(priorData.signals) && priorData.signals.length ? { data: { bottomLine: priorData.bottomLine, builders: priorData.builders, signals: priorData.signals, leftOut: priorData.leftOut, outlook: priorData.outlook }, model: prior!.model } : await ask("signals", ["bottomLine", "signals", "leftOut", "builders", "outlook"], "signals");
   if (!core) { log("[ai briefing] the signals didn't come back; not publishing"); return null; }
   const rest = await ask("reference", ["regulation", "modelGuide", "modelNote", "benchmarks", "ideas"], "ideas");
@@ -238,7 +242,18 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
   for (const p of pods) name(p.link!, [p.show, p.episode].filter(Boolean).join(": "));
   for (const [u, t] of Object.entries(kept.titles ?? {})) name(u, t);
   if (signals.length < 3) { log(`[ai briefing] only ${signals.length} of ${d.signals.length} signals had a link from the research or the news; not publishing. Rejected links: ${d.signals.filter((x) => !ok(x.sourceUrl)).slice(0, 5).map((x) => x.sourceUrl).join(" , ")}`); return null; }
-  const issue: AiIssue = { ...d, bottomLine: d.bottomLine.map(c), builders, modelGuide: d.modelGuide.map(c), modelNoteSources: keep(d.modelNoteSources), ideas: d.ideas.map(c), outlook, refs, podcasts: pods.length, signals, regulation, benchmarks, reviewed: stories.length + kept.sources, cleared: signals.length, dropped, sources: kept.sources, coverage: kept.coverage, partial: !rest };
+  // Footnotes: turn the writer's [S14] ids into numbered footnotes in reading order; unknown ids disappear.
+  const byId = new Map([...ids.values()].map((x) => [x.id, x.url]));
+  const footnotes: NonNullable<AiIssue["footnotes"]> = [], numOf = new Map<string, number>();
+  const mark = (t: string) => t.replace(/\s*\[(S\d+(?:\s*[,;]\s*S\d+)*)\]/g, (_m, group: string) => group.split(/\s*[,;]\s*/).map((id) => {
+    const url = byId.get(id); if (!url) return "";
+    if (!numOf.has(id)) { numOf.set(id, footnotes.length + 1); footnotes.push({ n: footnotes.length + 1, url, name: refs[norm(url)] ?? "" }); }
+    return `[[${numOf.get(id)}]]`;
+  }).join(""));
+  const walk = <T,>(v: T): T => (typeof v === "string" ? (/^https?:\/\//.test(v) ? v : mark(v)) : Array.isArray(v) ? v.map(walk) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v) as T;
+  // Reading order decides the numbers: bottom line first, then down the page.
+  const body = { bottomLine: walk(d.bottomLine.map(c)), signals: walk(signals), leftOut: walk(d.leftOut), regulation: walk(regulation), modelNote: walk(d.modelNote), modelGuide: walk(d.modelGuide.map(c)), benchmarks, ideas: walk(d.ideas.map(c)), builders: walk(builders), outlook: walk(outlook) };
+  const issue: AiIssue = { ...d, ...body, footnotes, modelNoteSources: keep(d.modelNoteSources), refs, podcasts: pods.length, reviewed: stories.length + kept.sources, cleared: signals.length, dropped, sources: kept.sources, coverage: kept.coverage, partial: !rest };
   const searches = kept.searches;
   const data = { data: JSON.parse(JSON.stringify(issue)), model: r.model, searches, generatedAt: new Date() };
   await db.aiBriefing.upsert({ where: { month }, create: { month, ...data }, update: data });
@@ -253,10 +268,10 @@ export async function aiBriefing(month?: string): Promise<{ month: string; issue
   const p = Issue.safeParse(row.data);
   if (!p.success) return null;
   const extra = row.data as Partial<AiIssue>;
-  return { month: row.month, model: row.model, generatedAt: row.generatedAt, issue: { ...p.data, reviewed: extra.reviewed ?? 0, cleared: extra.cleared ?? p.data.signals.length, dropped: extra.dropped ?? 0, sources: extra.sources ?? 0, coverage: extra.coverage ?? [], partial: isPartial(row.data), refs: extra.refs ?? {}, podcasts: extra.podcasts ?? 0 } };
+  return { month: row.month, model: row.model, generatedAt: row.generatedAt, issue: { ...p.data, reviewed: extra.reviewed ?? 0, cleared: extra.cleared ?? p.data.signals.length, dropped: extra.dropped ?? 0, sources: extra.sources ?? 0, coverage: extra.coverage ?? [], partial: isPartial(row.data), refs: extra.refs ?? {}, podcasts: extra.podcasts ?? 0, footnotes: extra.footnotes ?? [] } };
 }
 
-let building = 0, lastCheck = 0;
+let building = 0, lastCheck = 0, podChecked = false;
 export const isBuildingBriefing = () => Date.now() - building < 15 * 60_000;
 /** Start (re)writing this month's issue in the background; it takes several minutes. */
 export function startAiBriefing(fresh = false): boolean {
@@ -271,6 +286,8 @@ export function startAiBriefing(fresh = false): boolean {
  * the next day); after that it settles on the 1st.
  */
 export async function maybeBuildAiBriefing(log: (m: string) => void): Promise<void> {
+  // Once per start-up: say in the log whether the podcast log in Notion can be read, so a bad key shows up before the 1st.
+  if (!podChecked) { podChecked = true; if (process.env.NOTION_TOKEN) { const rows = await podcastInsights(new Date(Date.now() - WINDOW_DAYS * 864e5), log); log(`[ai briefing] podcast log check: ${rows.length} claims readable from the last ${WINDOW_DAYS} days`); } else log("[ai briefing] podcast log check: no NOTION_TOKEN set"); }
   if (!process.env.ANTHROPIC_API_KEY || isBuildingBriefing() || Date.now() - lastCheck < 3600e3) return;
   lastCheck = Date.now();
   const month = monthKey();

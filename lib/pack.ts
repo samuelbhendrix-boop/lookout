@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "crypto";
 import { db } from "@/lib/db";
 import { decode, facts } from "@/lib/explore";
 import { SITES } from "@/lib/marketing/sites";
-import { STAGES, aiBriefing, monthLabel } from "@/lib/aibriefing";
+import { STAGES, aiBriefing, monthLabel, plain } from "@/lib/aibriefing";
 
 /**
  * The monthly pack: the site's headline tables as one Excel workbook, built for an assistant (Microsoft 365 Copilot
@@ -91,7 +91,7 @@ export async function buildPack(workspaceId: string): Promise<{ buffer: Buffer; 
   const rewordedRows = reworded.map((v): Cell[] => [v.replacedAt, SITES.find((x) => x.key === v.site)?.label ?? v.site, v.title, v.kind === "pdf" ? "Document" : "Web page", strs(v.added).slice(0, 12).join(" | ").slice(0, 6000) || null, strs(v.removed).slice(0, 12).join(" | ").slice(0, 6000) || null, v.url]);
 
   const ai = await aiBriefing().catch(() => null);
-  const aiRows = (ai?.issue.signals ?? []).map((x): Cell[] => [x.stream[0].toUpperCase() + x.stream.slice(1), STAGES.find((st) => st.key === x.stage)?.label ?? x.stage, x.signal, x.soWhat, x.horizon, x.action[0].toUpperCase() + x.action.slice(1), x.actionNote ?? null, x.date ?? null, x.sourceUrl]);
+  const aiRows = (ai?.issue.signals ?? []).map((x): Cell[] => [x.stream[0].toUpperCase() + x.stream.slice(1), STAGES.find((st) => st.key === x.stage)?.label ?? x.stage, plain(x.signal), plain(x.soWhat), x.horizon, x.action[0].toUpperCase() + x.action.slice(1), plain(x.actionNote) || null, x.date ?? null, x.sourceUrl]);
 
   const tabs: Tab[] = [
     { name: "Carrier overview", holds: "Every carrier on one row per state and segment, with the latest figure from each source side by side.", source: ovF.notes[0],
