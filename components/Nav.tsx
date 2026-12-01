@@ -12,7 +12,7 @@ const GROUPS: Array<{ id: string; label: string; links: NavLink[] }> = [
   {
     id: "review", label: "Market review", links: [
       { href: "/updates", label: "Updates" },
-      { href: "/competitors", label: "Competitors", children: [{ href: "/competitors", label: "Overview" }, { href: "/competitors/strategy", label: "Strategy" }, { href: "/competitors/products", label: "Products" }, { href: "/competitors/website-changes", label: "Website changes" }] },
+      { href: "/competitors", label: "Competitors", children: [{ href: "/competitors", label: "Overview" }, { href: "/competitors/strategy", label: "Strategy" }, { href: "/competitors/products", label: "Products" }] },
       { href: "/market", label: "Market" },
       { href: "/ai-watch", label: "AI watch", children: [{ href: "/ai-watch", label: "Monthly briefing" }, { href: "/ai-watch/feed", label: "All signals" }] },
     ],
@@ -61,13 +61,25 @@ export function Nav({ workspaceId, workspace, workspaceIcon, workspaces, email, 
   useEffect(() => {
     const main = document.querySelector("main");
     if (!main) return;
+    // Sections are the elements a page marks with data-toc; a page that marks none is read from its h2 headings.
+    const sections = (): HTMLElement[] => {
+      const marked = [...main.querySelectorAll<HTMLElement>("[data-toc][id]")];
+      if (marked.length) return marked;
+      const used = new Set<string>();
+      return [...main.querySelectorAll<HTMLElement>("h2")].filter((h) => h.offsetParent !== null && !h.closest("form, dialog, details:not([open]), [data-no-toc]") && (h.textContent ?? "").trim().length > 1).slice(0, 14).map((h) => {
+        if (!h.id) { const base = `s-${(h.textContent ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "section"}`; let id = base, n = 2; while (used.has(id) || (document.getElementById(id) && document.getElementById(id) !== h)) id = `${base}-${n++}`; h.id = id; }
+        used.add(h.id);
+        return h;
+      });
+    };
+    const label = (e: HTMLElement) => { const t = (e.dataset.toc ?? (e.textContent ?? "").split(" · ")[0]).trim(); return t.length > 34 ? `${t.slice(0, 32).trimEnd()}…` : t; };
     const read = () => {
-      const next = [...main.querySelectorAll<HTMLElement>("[data-toc][id]")].map((e) => ({ id: e.id, label: e.dataset.toc ?? e.id }));
-      setToc((cur) => (cur.length === next.length && cur.every((x, i) => x.id === next[i].id) ? cur : next));
+      const next = sections().map((e) => ({ id: e.id, label: label(e) }));
+      setToc((cur) => (cur.length === next.length && cur.every((x, i) => x.id === next[i].id && x.label === next[i].label) ? cur : next));
     };
     const spy = () => {
       let cur: string | null = null;
-      for (const e of main.querySelectorAll<HTMLElement>("[data-toc][id]")) if (e.getBoundingClientRect().top < 140) cur = e.id;
+      for (const e of sections()) if (e.getBoundingClientRect().top < 140) cur = e.id;
       setHere(cur);
     };
     read(); spy();

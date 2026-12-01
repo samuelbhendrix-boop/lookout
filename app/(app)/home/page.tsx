@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { chartColors } from "@/lib/us";
 import { accountMoves, competitorsOf, exchangeTrend, filedRateChanges, networkPosition, premiumTrend } from "@/lib/homecharts";
 import { accountsInPlay } from "@/lib/marketdata/inplay";
+import { briefing } from "@/lib/briefing";
+import { timeAgo } from "@/components/ui";
 import { NE_STATES } from "@/lib/marketdata/products";
 import { ProductNews } from "@/components/ProductNews";
 import { HBars, Legend, LineChart } from "@/components/viz";
@@ -42,7 +44,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const { comps, match } = await competitorsOf(session.workspaceId);
   const { color, us, has } = await chartColors(session.workspaceId);
   void comps;
-  const [prem, filed, exch, sales, net, play, changes30] = await Promise.all([
+  const [brief, prem, filed, exch, sales, net, play, changes30] = await Promise.all([
+    briefing(session.workspaceId, 7),
     premiumTrend(match, state, seg),
     filedRateChanges(match, state),
     exchangeTrend(match, state),
@@ -51,6 +54,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     accountsInPlay(session.workspaceId, { days: 90, state }),
     db.marketEvent.count({ where: { createdAt: { gte: new Date(Date.now() - 30 * 864e5) }, importance: { gte: 3 } } }),
   ]);
+  // News first: this week's best-ranked stories, at most two per competitor.
+  // A quiet week falls back to the last 30 days so the block is never empty while there is news at all.
+  const wk = brief.items.filter((i) => !i.kind);
+  const pool = wk.length >= 3 ? wk : (await briefing(session.workspaceId, 30)).items.filter((i) => !i.kind);
+  const news = (() => { const per = new Map<string, number>(), out: typeof brief.items = []; for (const it of pool) { const k = it.competitorId ?? "_"; if ((per.get(k) ?? 0) >= 2) continue; per.set(k, (per.get(k) ?? 0) + 1); out.push(it); if (out.length === 6) break; } return out; })();
   const qs = (o: Record<string, string>) => `/home?${new URLSearchParams({ state, seg, ...o })}`;
   const chip = (on: boolean) => `rounded px-2.5 py-1 ${on ? "bg-stone-900 text-white" : "bg-stone-100 hover:bg-stone-200"}`;
   const first = (session.name ?? "").split(" ")[0];
@@ -87,6 +95,21 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <Link href="/updates" className="btn-ghost ml-2 py-1 text-xs">All updates ({changes30} changes in 30d) →</Link>
         </div>
       </div>
+
+      {news.length > 0 && (
+        <section className="space-y-2">
+          <div className="flex items-baseline justify-between gap-3"><h2 className="font-mono text-xs uppercase tracking-wide text-stone-500">{wk.length >= 3 ? "News this week" : "Latest news"}</h2><Link href="/updates" className="text-xs text-stone-500 underline hover:text-stone-900">All updates</Link></div>
+          <ol className="grid gap-2 md:grid-cols-2 lg:grid-cols-3">
+            {news.map((it) => (
+              <li key={it.id} className="card p-3">
+                <p className="text-[11px] text-stone-500">{it.competitor ?? "Market"} · {timeAgo(it.when)}</p>
+                <Link href={it.href} className="mt-0.5 line-clamp-2 text-sm font-medium leading-snug hover:underline">{it.title}</Link>
+                <p className="mt-1 line-clamp-2 text-xs text-stone-500">{it.why}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="card p-4"><p className="font-mono text-[10px] uppercase tracking-wide text-stone-500">Filed rate change {filed.years.at(-1) ?? ""}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{mktFiled != null ? pct(mktFiled) : "—"}</p><p className="text-xs text-stone-500">{state} individual + small group, renewing plans</p></div>

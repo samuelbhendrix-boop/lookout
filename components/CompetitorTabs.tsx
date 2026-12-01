@@ -1,4 +1,4 @@
-/** Page header for the Competitors section. The sidebar switches between Overview, Strategy, Products and Website changes. */
+/** Page header for the Competitors section. The sidebar switches between Overview, Strategy and Products. */
 export function CompetitorTabs({ view, sub, children }: { view: "overview" | "products" | "strategy" | "changes"; sub: string; children?: React.ReactNode }) {
   return (
     <div className="space-y-2">

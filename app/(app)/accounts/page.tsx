@@ -42,6 +42,24 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
           20% of the time. A high claims ratio, a low one, a new broker and modest premium rises did not predict a move, so they are shown but don&apos;t raise the score. Rate filings, lost hospitals and
           rising negotiated rates are not yet tested. Treat this as a ranked lead list, not a forecast.
         </p>
+        <details className="max-w-3xl text-xs text-stone-600">
+          <summary className="cursor-pointer font-medium text-stone-800 underline">How the score is worked out</summary>
+          <p className="mt-2">Each reason on an account adds or takes points; the score is the total. Green reasons add 2, amber add 1, grey add nothing and red take 1 away. &ldquo;Strong signals&rdquo; means a score of 3 or more.</p>
+          <table className="mt-2 w-full border-collapse text-left" data-static>
+            <thead><tr className="border-b border-stone-200 text-stone-500"><th className="py-1 pr-3 font-medium">Reason</th><th className="py-1 pr-3 font-medium">Points</th><th className="py-1 font-medium">What the filings showed (share changing carrier the next year)</th></tr></thead>
+            <tbody className="divide-y divide-stone-100">
+              <tr><td className="py-1 pr-3">Switched carrier last year</td><td className="pr-3">+2</td><td>15.8%, against 8.4% for accounts four or more years in</td></tr>
+              <tr><td className="py-1 pr-3">Two or three years with the carrier</td><td className="pr-3">+1</td><td>13.3%, against 8.4%</td></tr>
+              <tr><td className="py-1 pr-3">No claims experience reported</td><td className="pr-3">+1</td><td>12.8%, against 6.6% where claims are reported</td></tr>
+              <tr><td className="py-1 pr-3">Carrier loses 15% or more of its accounts a year</td><td className="pr-3">+1</td><td>Carriers range from about 5% to about 20%</td></tr>
+              <tr><td className="py-1 pr-3">Carrier loses 6% or fewer</td><td className="pr-3">−1</td><td>About half the 11% norm</td></tr>
+              <tr><td className="py-1 pr-3">Premium per person up 15% or more</td><td className="pr-3">+1</td><td>6.5%, against 4.4% (weak)</td></tr>
+              <tr><td className="py-1 pr-3">Carrier&apos;s large-group rate increase of 8%+, a lost hospital, or rising negotiated rates</td><td className="pr-3">+1 each</td><td>Not yet tested</td></tr>
+              <tr><td className="py-1 pr-3">Self-funded: admin fee 25%+ above the administrator&apos;s median</td><td className="pr-3">+2</td><td>Not yet tested</td></tr>
+              <tr><td className="py-1 pr-3">High or low claims ratio, new broker, premium up 10–15%, four or more years with the carrier</td><td className="pr-3">0</td><td>No reliable difference; shown for context only</td></tr>
+            </tbody>
+          </table>
+        </details>
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
