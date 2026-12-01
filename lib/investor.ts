@@ -34,7 +34,9 @@ const Read = z.object({
   performance: z.array(z.object({ text: z.string(), sourceUrl: z.string() })).catch([]),
   notFound: z.string().nullish(),
 });
-export type InvestorRead = z.infer<typeof Read> & { listed: boolean; parent: string; ticker: string | null; generatedAt: string; model: string; searches: number; dropped: number };
+/** Bumped when the way reads are made changes enough that old ones should be redone. 2: documents are opened in full, not read from search snippets. */
+const READ_VERSION = 2;
+export type InvestorRead = z.infer<typeof Read> & { v?: number; listed: boolean; parent: string; ticker: string | null; generatedAt: string; model: string; searches: number; dropped: number };
 
 const SCHEMA = {
   type: "object", required: ["summary", "documents", "ai", "performance"],
@@ -50,7 +52,7 @@ const SCHEMA = {
     notFound: { type: "string", description: "What could not be found or read (for example no transcript of the latest call), in one sentence. Omit if nothing was missing." },
   },
 } as const;
-const RESEARCH_SYSTEM = `You are an equity-research-style analyst working for a regional US health insurer's commercial strategy team. You read what a competitor tells its investors and report it accurately. Use web search for everything; never rely on memory, because these documents change every quarter. Prefer primary documents: the company's investor-relations pages and its filings on sec.gov. A transcript on a third-party site is acceptable for an earnings call. Report what the company says; do not judge whether it is true. Keep exact numbers, periods and who said them. For every note give the full link of the page it came from. If you cannot find or open a document, say so plainly instead of guessing.`;
+const RESEARCH_SYSTEM = `You are an equity-research-style analyst working for a regional US health insurer's commercial strategy team. You read what a competitor tells its investors and report it accurately. Use web search for everything; never rely on memory, because these documents change every quarter. Prefer primary documents: the company's investor-relations pages and its filings on sec.gov. Search snippets are not enough: once you have found them, OPEN the key documents with web fetch and read them. You can open only a few pages, so spend them in this order: the latest earnings release or prepared remarks (it has the segment and membership figures), the latest earnings call transcript, then the 10-K. Say for each document whether you opened it in full or saw only excerpts. A transcript on a third-party site is acceptable for an earnings call. Report what the company says; do not judge whether it is true. Keep exact numbers, periods and who said them. For every note give the full link of the page it came from. If you cannot find or open a document, say so plainly instead of guessing.`;
 
 const norm = (u: string) => { try { const x = new URL(u); x.hash = ""; return `${x.protocol}//${x.host.toLowerCase()}${x.pathname.replace(/\/+$/, "")}${x.search}`; } catch { return u.trim(); } };
 const idFor = (competitorId: string) => `cache:investor:${competitorId}`;
@@ -93,7 +95,7 @@ B. Any AI-related legal or regulatory matter involving it.
 C. How its commercial business is doing: membership, financial results, pricing stance.
 
 Start by listing the documents you actually read, each with its date. Then the notes, each ending with the link to the page it came from. If it has said little or nothing about AI, say exactly that.`;
-  const r = await claudeResearch({ label: `investor research ${comp.name}`, system: RESEARCH_SYSTEM, user, maxUses: L ? 8 : 4, maxTokens: 6000, model: MODEL(), timeoutMs: 420_000 });
+  const r = await claudeResearch({ label: `investor research ${comp.name}`, system: RESEARCH_SYSTEM, user, maxUses: L ? 6 : 4, fetch: L ? 4 : 2, fetchTokens: 30_000, maxTokens: 7000, model: MODEL(), timeoutMs: 420_000 });
   const save = (stats: Cached) => { const data = { carrier: "_cache", carrierName: "_cache", network: "investor", url: "", status: "cache", stats: JSON.parse(JSON.stringify(stats)), processedAt: new Date() }; return db.rateFile.upsert({ where: { id: idFor(competitorId) }, create: { id: idFor(competitorId), ...data }, update: data }); };
   const prev = (await storedInvestor([competitorId])).get(competitorId) ?? null;
   if (!r || r.text.length < 200) { await save({ r: prev ?? undefined, failedAt: new Date().toISOString() }); log(`[investor] ${comp.name}: research didn't come back`); return prev; }
@@ -107,7 +109,7 @@ Start by listing the documents you actually read, each with its date. Then the n
   const ok = (u: string) => allowed.has(norm(u));
   const ai = p.data.ai.filter((x) => ok(x.sourceUrl)), performance = p.data.performance.filter((x) => ok(x.sourceUrl));
   const dropped = p.data.ai.length + p.data.performance.length - ai.length - performance.length;
-  const read: InvestorRead = { ...p.data, ai, performance, listed: !!L, parent: L?.parent ?? comp.name, ticker: L?.ticker ?? null, generatedAt: new Date().toISOString(), model: w.model, searches: r.searches, dropped };
+  const read: InvestorRead = { ...p.data, v: READ_VERSION, ai, performance, listed: !!L, parent: L?.parent ?? comp.name, ticker: L?.ticker ?? null, generatedAt: new Date().toISOString(), model: w.model, searches: r.searches, dropped };
   await save({ r: read });
   log(`[investor] ${comp.name}: ${ai.length} AI points, ${performance.length} on the business, ${r.searches} searches${dropped ? `, ${dropped} dropped for an unverified link` : ""}`);
   return read;
@@ -140,7 +142,7 @@ export async function maybeRefreshInvestor(log: (m: string) => void): Promise<vo
     for (const c of [...comps].sort((a, b) => Number(!!listedParent(b.name)) - Number(!!listedParent(a.name)))) {
       if (done >= 3) break;
       if (c.id === c.workspace.ownCompetitorId) continue; // not our own company
-      const s = state.get(c.id), age = s?.r ? Date.now() - new Date(s.r.generatedAt).getTime() : Infinity;
+      const s = state.get(c.id), age = s?.r && (s.r.v ?? 1) >= READ_VERSION ? Date.now() - new Date(s.r.generatedAt).getTime() : Infinity;
       if (age < (listedParent(c.name) ? 30 : 90) * 864e5) continue;
       if (s?.failedAt && Date.now() - new Date(s.failedAt).getTime() < 24 * 3600e3) continue;
       await investorRead(c.id, log).catch((e) => log(`[investor] ${c.name} failed: ${(e as Error).message}`));
