@@ -18,7 +18,7 @@ const PAGES: Record<string, string> = {
   "/competitors": "Competitors overview: members and share by state", "/competitors/strategy": "Competitor strategy reads", "/competitors/battlecards": "Battlecards", "/competitors/products": "Competitor products",
   "/market": "Market: share, enrollment and rate filings by state", "/leverage": "Leverage: hospital prices by carrier", "/rates": "Prices: compare hospitals", "/networks": "Networks",
   "/accounts": "Accounts in play", "/accounts/flows": "Wins and losses", "/accounts/brokers": "Broker league table", "/accounts/score": "How the in-play score works", "/employers": "Employers",
-  "/ai-watch": "AI briefing", "/updates": "Updates", "/calendar": "Calendar", "/explore": "Data explorer", "/reports/filings": "State filings", "/reports/launches": "Product launches",
+  "/ai-watch": "AI briefing", "/updates": "Updates", "/explore": "Data explorer", "/reports/filings": "State filings", "/reports/launches": "Product launches",
 };
 const k = (v: number) => Math.round(v).toLocaleString("en-US");
 const pc = (v: number | null | undefined) => (v == null ? "n/a" : `${(v * 100).toFixed(1)}%`);

@@ -4,7 +4,6 @@ export const GROUPS: Array<{ id: string; label: string; links: NavLink[] }> = [
   {
     id: "review", label: "Market review", links: [
       { href: "/updates", label: "Updates" },
-      { href: "/calendar", label: "Calendar" },
       { href: "/competitors", label: "Competitors", children: [{ href: "/competitors", label: "Overview" }, { href: "/competitors/strategy", label: "Strategy" }, { href: "/competitors/battlecards", label: "Battlecards" }, { href: "/competitors/products", label: "Products" }] },
       { href: "/market", label: "Market" },
       { href: "/ai-watch", label: "AI watch", children: [{ href: "/ai-watch", label: "Monthly briefing" }, { href: "/ai-watch/feed", label: "All signals" }] },
