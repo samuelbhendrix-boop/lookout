@@ -38,7 +38,7 @@ function Check({ id, month, done, mr, className = "" }: { id: string; month: str
     <div className={`flex flex-wrap items-start justify-between gap-3 rounded-lg border border-accent bg-accent-soft p-3 text-sm text-ink ${className}`}>
       <div className="min-w-0 flex-1">
         <p>
-          {id === "so-what" ? "Written by the first model from the final text, after the check. No second model has read this box." : !mr?.reviewer ? "The second-model check did not run for this draft, so this section is the writer's text unchecked." : <><b>Second model {sec?.verdict === "disagree" ? "disagrees" : "agrees"}.</b> {sec?.note}</>}
+          {id === "so-what" && !mr?.sections.some((x) => x.section === "so-what") ? "Written by the first model after the check on this draft. No second model has read this box." : !mr?.reviewer ? "The second-model check did not run for this draft, so this section is the writer's text unchecked." : <><b>Second model {sec?.verdict === "disagree" ? "disagrees" : "agrees"}.</b> {sec?.note}</>}
           {issues.length > 0 && <> {issues.length} {issues.length === 1 ? "point" : "points"} raised, {changed} changed by the third model{stuck ? `, ${stuck} accepted but not applied: fix by rewriting or check by hand` : ""}.</>}
         </p>
         {issues.length > 0 && (
@@ -93,7 +93,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
   const mr = d.modelReview, acted = (mr?.issues ?? []).filter((x) => x.applied).length;
   const fn = (d.footnotes?.length ?? 0) > 0;
   // Sources cited only by a section on hold are left off the list.
-  const visible = { ...d, footnotes: null, modelReview: null, ...(PAUSED_SECTIONS.includes("models") ? { modelGuide: [], modelNote: null } : {}), ...(PAUSED_SECTIONS.includes("ideas") ? { ideas: [] } : {}) };
+  const visible = { ...d, footnotes: null, modelReview: null, ...(PAUSED_SECTIONS.includes("bottom-line") ? { bottomLine: [] } : {}), ...(PAUSED_SECTIONS.includes("models") ? { modelGuide: [], modelNote: null } : {}), ...(PAUSED_SECTIONS.includes("ideas") ? { ideas: [] } : {}) };
   const shownNotes = new Set([...JSON.stringify(visible).matchAll(/\[\[(\d+)\]\]/g)].map((m) => Number(m[1])));
   const order: Sig["stream"][] = ["competitor", "regulation", "capability", "vendor"];
   const signals = d.signals.map((x, i) => ({ ...x, id: `s${i + 1}` })).sort((a, b) => order.indexOf(a.stream) - order.indexOf(b.stream));
@@ -156,7 +156,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       )}
 
       {/* Bottom line */}
-      {d.bottomLine.length > 0 && (
+      {d.bottomLine.length > 0 && !PAUSED_SECTIONS.includes("bottom-line") && (
         <section id="bottom-line" data-toc="Bottom line" className="scroll-mt-6 grid gap-4 md:grid-cols-3">
           {rv("bottom-line", "md:col-span-3")}
           {d.bottomLine.slice(0, 3).map((b, i) => (

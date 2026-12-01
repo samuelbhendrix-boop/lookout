@@ -115,7 +115,7 @@ Rules:
  * Sections on hold: still in the code and in issues already written, but not written for new issues, not shown,
  * not checked by the second model and not signed off. Empty this list to bring them back.
  */
-export const PAUSED_SECTIONS: string[] = ["models", "ideas"];
+export const PAUSED_SECTIONS: string[] = ["bottom-line", "models", "ideas"];
 const paused = (id: string) => PAUSED_SECTIONS.includes(id);
 /** An issue whose second half (regulation, model guide, ideas) never got written. */
 const isPartial = (d: unknown) => { const x = (d ?? {}) as { partial?: boolean; ideas?: unknown[]; regulation?: unknown[]; modelGuide?: unknown[] }; return !!x.partial || (!x.ideas?.length && !x.regulation?.length && !x.modelGuide?.length); };
@@ -230,9 +230,10 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
   const input = `ISSUE: ${label}\nOUR CARRIER: ${us}\nCARRIERS WE TRACK: ${competitors.join(", ")}\n\n${notes}\n\n### NEWS (screened AI stories from the last ${WINDOW_DAYS} days; one line each, link and its id last)\n${newsText}${pods.length ? `\n\n### PODCAST (claims logged from AI podcasts in the last ${WINDOW_DAYS} days; date | show: episode | speaker | type | basis | claim | link [id])\n${podText}` : ""}${invText ? `\n\n### INVESTOR MATERIALS (what tracked competitors told investors about AI in their latest earnings call, investor presentation and 10-K, already read; type is result, plan, spend or risk; a plan or target is not a result; link and its id last)\n${invText}` : ""}`;
   // The last steps are the same for a fresh write-up and for a published issue sent back for review.
   const finish = async (written: AiIssue, model: string, searches: number, generatedAt: Date): Promise<AiIssue> => {
-    const { issue: edited, review } = await modelReview(written, input, hadResearch, log);
-    const soWhat = isPartial(edited) ? null : await writeSoWhat(edited, edited.footnotes ?? [], log);
-    const final: AiIssue = { ...edited, soWhat, modelReview: review, humanReview: null };
+    // The so-what box is the only summary readers see, so it is written before the check and goes through it.
+    const soWhat = written.soWhat ?? (isPartial(written) ? null : await writeSoWhat(written, written.footnotes ?? [], log));
+    const { issue: edited, review } = await modelReview({ ...written, soWhat }, input, hadResearch, log);
+    const final: AiIssue = { ...edited, modelReview: review, humanReview: null };
     const data = { data: JSON.parse(JSON.stringify(final)), model, searches, generatedAt, approvals: {} };
     await db.aiBriefingDraft.upsert({ where: { month }, create: { month, ...data }, update: data });
     log(`[ai briefing] draft of ${label} is ready for review: ${final.signals.length} signals, ${final.regulation.length} rules, ${review.issues.length} points raised by the second model`);
@@ -257,7 +258,7 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
   const prior = opts.finish ? await db.aiBriefingDraft.findUnique({ where: { month } }) : null;
   const priorData = prior?.data as (Record<string, unknown> & { partial?: boolean }) | undefined;
   const hasCites = Array.isArray(priorData?.footnotes) && (priorData!.footnotes as unknown[]).length > 0; // an issue written before footnotes is rewritten whole
-  const core = priorData && isPartial(priorData) && hasCites && Array.isArray(priorData.signals) && priorData.signals.length ? { data: { bottomLine: priorData.bottomLine, builders: priorData.builders, signals: priorData.signals, leftOut: priorData.leftOut, outlook: priorData.outlook }, model: prior!.model } : await ask("signals", ["bottomLine", "signals", "leftOut", "builders", "outlook"], "signals");
+  const core = priorData && isPartial(priorData) && hasCites && Array.isArray(priorData.signals) && priorData.signals.length ? { data: { bottomLine: priorData.bottomLine, builders: priorData.builders, signals: priorData.signals, leftOut: priorData.leftOut, outlook: priorData.outlook }, model: prior!.model } : await ask("signals", [...(paused("bottom-line") ? [] : ["bottomLine"]), "signals", "leftOut", "builders", "outlook"], "signals");
   if (!core) { log("[ai briefing] the signals didn't come back; not publishing"); return null; }
   const refKeys = ["regulation", ...(paused("models") ? [] : ["modelGuide", "modelNote"]), ...(paused("ideas") ? [] : ["ideas"])];
   const rest = await ask("reference", refKeys, refKeys[refKeys.length - 1]);
@@ -323,7 +324,7 @@ function fromRow(row: { month: string; data: unknown; model: string; generatedAt
 export function reviewSections(d: AiIssue): Array<{ id: string; label: string }> {
   return [
     d.soWhat?.points.length ? { id: "so-what", label: "So what" } : null,
-    d.bottomLine.length ? { id: "bottom-line", label: "Bottom line" } : null,
+    d.bottomLine.length && !paused("bottom-line") ? { id: "bottom-line", label: "Bottom line" } : null,
     { id: "signal-log", label: "Signals" },
     d.regulation.length ? { id: "regulation", label: "Regulation" } : null,
     d.modelGuide.length && !paused("models") ? { id: "models", label: "Models in Copilot" } : null,
@@ -336,9 +337,9 @@ export function reviewSections(d: AiIssue): Array<{ id: string; label: string }>
 // ── Model review: a second model checks the writer's draft, a third decides what to change ──
 const REVIEW_MODEL = () => process.env.BRIEFING_REVIEW_MODEL ?? "claude-opus-5-5";
 const EDITOR_MODEL = () => process.env.BRIEFING_EDITOR_MODEL ?? "claude-fable-5-2";
-const PARTS: Record<string, Array<keyof AiIssue>> = { "bottom-line": ["bottomLine"], "signal-log": ["signals", "leftOut"], regulation: ["regulation"], models: ["modelGuide", "modelNote"], ideas: ["ideas"], builders: ["builders"], outlook: ["outlook"] };
+const PARTS: Record<string, Array<keyof AiIssue>> = { "so-what": ["soWhat"], "bottom-line": ["bottomLine"], "signal-log": ["signals", "leftOut"], regulation: ["regulation"], models: ["modelGuide", "modelNote"], ideas: ["ideas"], builders: ["builders"], outlook: ["outlook"] };
 const SECTION_IDS = Object.keys(PARTS).filter((id) => !paused(id));
-const draftText = (d: AiIssue) => SECTION_IDS.map((id) => `## SECTION ${id}\n${JSON.stringify(Object.fromEntries(PARTS[id].map((k) => [k, d[k]])), null, 1)}`).join("\n\n");
+const draftText = (d: AiIssue) => SECTION_IDS.filter((id) => id !== "so-what" || d.soWhat).map((id) => `## SECTION ${id}\n${JSON.stringify(Object.fromEntries(PARTS[id].map((k) => [k, d[k]])), null, 1)}`).join("\n\n");
 const footText = (d: AiIssue) => (d.footnotes ?? []).map((f) => `[[${f.n}]] ${f.name ? `${f.name} — ` : ""}${f.url}`).join("\n");
 
 const REVIEW_SCHEMA = {
@@ -360,6 +361,7 @@ Check each section:
 5. Reasoning: does each "so what" and each recommended action follow from the facts, or is it a leap?
 6. Podcast claims are opinions: flag any presented as fact, or used alone to support a signal.
 7. Consistency: the same fact must not appear with different numbers or statuses in two sections.
+8. The "so-what" section, when present, is the summary readers see first, written for the insurer by name. Everything in it must follow from the other sections or from the PUBLIC FACTS ABOUT THE INSURER given after the material; flag anything that goes beyond them, overstates a signal, or names a team for an action the facts do not support.
 
 If the MATERIAL does not contain enough to check a claim, say so in the problem ("cannot be checked against the material") with severity low; do not guess. Never use your own memory of events as evidence. Agreeing is a valid result: do not invent problems.`;
 
@@ -381,7 +383,9 @@ Rules for changes:
 - If a claim cannot be supported, soften it to what the MATERIAL does support, or delete it.
 - Never state or imply what the insurer itself does today.
 - Plain, short sentences; the actor is the subject.
-You may add fixes of your own (issue -1) only for clear errors the reviewer missed.`;
+You may add fixes of your own (issue -1) only for clear errors the reviewer missed.
+
+The "so-what" section summarises the others. When you correct a fact in another section that the so-what repeats, add a decision of your own (issue -1, section "so-what") making the same correction there.`;
 
 /** Apply one find-and-replace inside a section's text. It lands only if the text is found in exactly one place. */
 function applyEdit(d: AiIssue, section: string | undefined, find: string, replace: string, known: Set<number>): { issue: AiIssue; applied: boolean } {
@@ -404,7 +408,8 @@ function applyEdit(d: AiIssue, section: string | undefined, find: string, replac
  */
 async function modelReview(d: AiIssue, material: string, hadResearch: boolean, log: (m: string) => void): Promise<{ issue: AiIssue; review: ModelReview }> {
   const base: ModelReview = { reviewer: null, editor: null, at: new Date().toISOString(), hadResearch, sections: [], issues: [] };
-  const user = `# DRAFT\n${draftText(d)}\n\n# FOOTNOTES\n${footText(d)}\n\n# MATERIAL\n${material}`;
+  const us = d.soWhat ? await ownCarrier().catch(() => null) : null;
+  const user = `# DRAFT\n${draftText(d)}\n\n# FOOTNOTES\n${footText(d)}\n\n# MATERIAL\n${material}${us ? `\n\n# PUBLIC FACTS ABOUT THE INSURER (${us.name}; from public filings and its own website; the so-what section may rely on these)\n- ${us.facts || "A regional New England health insurer."}` : ""}`;
   const r1 = await claudeJson({ label: "ai briefing review (second model)", tool: "record_review", schema: REVIEW_SCHEMA, model: REVIEW_MODEL(), maxTokens: 16_000, timeoutMs: 480_000, system: REVIEW_SYSTEM, user }).catch(() => null);
   const p1 = z.object({ sections: z.array(z.object({ section: z.string(), verdict: z.enum(["agree", "disagree"]).catch("agree"), note: z.string().catch("") })).catch([]), issues: z.array(z.object({ section: z.string(), quote: z.string(), problem: z.string(), severity: z.enum(["high", "medium", "low"]).catch("medium"), suggestion: z.string().nullish() })).catch([]) }).safeParse(r1?.data);
   if (!r1 || !p1.success) { log("[ai briefing] the second-model check didn't come back; the draft goes to review without it"); return { issue: d, review: base }; }
@@ -470,7 +475,7 @@ async function ownCarrier(): Promise<{ name: string; facts: string } | null> {
 function digest(d: Pick<AiIssue, "bottomLine" | "signals" | "regulation" | "outlook">): string {
   const o = d.outlook;
   return [
-    "BOTTOM LINE", ...d.bottomLine.map((b) => `- ${b.title}: ${b.text}`),
+    ...(d.bottomLine.length && !paused("bottom-line") ? ["BOTTOM LINE", ...d.bottomLine.map((b) => `- ${b.title}: ${b.text}`)] : []),
     "SIGNALS", ...d.signals.map((x) => `- [${x.stream}; ${x.stage.replace(/_/g, " ")}; ${x.horizon}] ${x.signal} So what: ${x.soWhat}${x.actionNote ? ` Action: ${x.actionNote}` : ""}`),
     "REGULATION", ...d.regulation.map((x) => `- ${x.jurisdiction}: ${x.item} Status: ${x.status}`),
     "OUTLOOK", ...[o.upgraded, o.unchanged, o.downgraded, ...o.watchNext].filter(Boolean).map((x) => `- ${x!.text}`),
