@@ -139,6 +139,7 @@ export async function buildPack(workspaceId: string): Promise<{ buffer: Buffer; 
   const high = news.filter((x) => x.impact === 3);
   brief.push(`AI watch: ${news.length} relevant stories in the last ${WINDOW_DAYS} days, ${high.length} high impact.`);
   for (const x of high.slice(0, 5)) brief.push(`AI · ${x.title}${x.outlet ? ` (${x.outlet})` : ""}${x.why ? `: ${x.why}` : ""}`);
+  if (ai?.issue.soWhat) { brief.push(`AI briefing, so what for ${ai.issue.soWhat.for ?? us}: ${plain(ai.issue.soWhat.lead)}`); for (const x of ai.issue.soWhat.points) brief.push(`AI briefing · ${x.who}: ${plain(x.text)}`); }
 
   // ── Workbook ──
   const wb = new ExcelJS.Workbook();

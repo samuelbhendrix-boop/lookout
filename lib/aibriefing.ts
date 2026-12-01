@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { db } from "./db";
 import { claudeJson, claudeResearch, type ResearchSource } from "./ai";
+import { storedStrategies } from "./strategy";
 
 /**
  * The monthly AI briefing for a commercial health-insurance team. An agent researches four topics on the web
@@ -44,6 +45,7 @@ const Issue = z.object({
   modelNote: z.string().nullish(),
   modelNoteSources: Urls,
   ideas: z.array(z.object({ title: z.string(), role: z.string(), what: z.string(), prompt: z.string(), effort: z.enum(["low", "medium", "high"]).catch("low"), caution: z.string().nullish(), sourceUrls: Urls })).catch([]),
+  soWhat: z.object({ for: z.string().nullish(), lead: z.string(), points: z.array(z.object({ who: z.string(), text: z.string() })) }).nullish().catch(null),
   outlook: z.object({ upgraded: Cited.nullish(), unchanged: Cited.nullish(), downgraded: Cited.nullish(), watchNext: z.array(Cited).catch([]) }).catch({ watchNext: [] }),
 });
 export type AiIssue = z.infer<typeof Issue> & { reviewed: number; cleared: number; dropped: number; sources: number; coverage: string[]; partial?: boolean; refs?: Record<string, string>; podcasts?: number; footnotes?: Array<{ n: number; url: string; name: string }> };
@@ -250,7 +252,8 @@ export async function buildAiBriefing(month = monthKey(), log: (m: string) => vo
   const walk = <T,>(v: T): T => (typeof v === "string" ? (/^https?:\/\//.test(v) ? v : mark(v)) : Array.isArray(v) ? v.map(walk) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v) as T;
   // Reading order decides the numbers: bottom line first, then down the page.
   const body = { bottomLine: walk(d.bottomLine.map(c)), signals: walk(signals), leftOut: walk(d.leftOut), regulation: walk(regulation), modelNote: walk(d.modelNote), modelGuide: walk(d.modelGuide.map(c)), ideas: walk(d.ideas.map(c)), builders: walk(builders), outlook: walk(outlook) };
-  const issue: AiIssue = { ...d, ...body, footnotes, modelNoteSources: keep(d.modelNoteSources), refs, podcasts: pods.length, reviewed: stories.length + kept.sources, cleared: signals.length, dropped, sources: kept.sources, coverage: kept.coverage, partial: !rest };
+  const soWhat = rest ? await writeSoWhat({ ...d, ...body }, footnotes, log) : null;
+  const issue: AiIssue = { ...d, ...body, soWhat, footnotes, modelNoteSources: keep(d.modelNoteSources), refs, podcasts: pods.length, reviewed: stories.length + kept.sources, cleared: signals.length, dropped, sources: kept.sources, coverage: kept.coverage, partial: !rest };
   const searches = kept.searches;
   const data = { data: JSON.parse(JSON.stringify(issue)), model: r.model, searches, generatedAt: new Date() };
   await db.aiBriefing.upsert({ where: { month }, create: { month, ...data }, update: data });
@@ -266,6 +269,78 @@ export async function aiBriefing(month?: string): Promise<{ month: string; issue
   if (!p.success) return null;
   const extra = row.data as Partial<AiIssue>;
   return { month: row.month, model: row.model, generatedAt: row.generatedAt, issue: { ...p.data, reviewed: extra.reviewed ?? 0, cleared: extra.cleared ?? p.data.signals.length, dropped: extra.dropped ?? 0, sources: extra.sources ?? 0, coverage: extra.coverage ?? [], partial: isPartial(row.data), refs: extra.refs ?? {}, podcasts: extra.podcasts ?? 0, footnotes: extra.footnotes ?? [] } };
+}
+
+type SoWhat = NonNullable<AiIssue["soWhat"]>;
+const SO_WHAT_SCHEMA = {
+  type: "object", required: ["lead", "points"],
+  properties: {
+    lead: { type: "string", description: "One sentence, 30 words or fewer: the single most important implication of this month for OUR CARRIER's commercial business, and who must act on it." },
+    points: { type: "array", minItems: 3, maxItems: 4, description: "Three or four implications, most important first, one team each.", items: { type: "object", required: ["who", "text"], properties: { who: { type: "string", description: "The team that must act, 1-4 words, for example \"Sales and account management\"." }, text: { type: "string", description: "Two sentences, 40 words or fewer in total: what changes for this team at OUR CARRIER, then what the team should do. The team is the subject of the second sentence." } } } },
+  },
+} as const;
+const SO_WHAT_SYSTEM = `You write the "So what" box that opens a monthly AI briefing for the commercial team (product, sales, underwriting, account management, actuarial, strategy; no IT staff) at OUR CARRIER. Readers are busy and not obliged to read on. Answer one question: what does this month mean for OUR CARRIER, and who should do what about it?
+
+Write it as the top of a good memo:
+- The key point comes first. The lead sentence must make sense alone.
+- The actor is the subject: say who must do what, never only what should happen. No passive voice that hides the actor.
+- Familiar information opens a sentence; the new, important thing ends it.
+- Short, plain words. No jargon, no hype, no background, no restating the question. Cut any word whose loss changes nothing.
+- One point per item, each for a different team. If an item would not change what that team does, leave it out.
+
+Rules of evidence:
+- Use only the ISSUE text and the PUBLIC FACTS given. Never add facts from memory.
+- Make it specific to OUR CARRIER: its states, its named rivals, its size. Say why the item matters here more or less than at a national carrier, where the material supports it.
+- You know nothing about OUR CARRIER's internal plans, tools, policies or current practices. Never state or imply what it does today. Say what each team should check, prepare or decide.
+- Sentences that state a fact from the issue end with the same footnote marker the issue uses, exactly as shown, for example [[4]]. Never invent a marker. Advice needs none.
+- If the issue says something is unconfirmed or contested, keep that qualifier.
+- Use the carrier's name, not "our carrier", at least once in the lead.`;
+
+/** Public facts about the workspace's own carrier, from its strategy read (itself built from public filings and its website). */
+async function ownCarrier(): Promise<{ name: string; facts: string } | null> {
+  const ws = await db.workspace.findFirst({ where: { ownCompetitorId: { not: null } }, select: { ownCompetitorId: true } });
+  if (!ws?.ownCompetitorId) return null;
+  const c = await db.competitor.findUnique({ where: { id: ws.ownCompetitorId }, select: { id: true, name: true } });
+  if (!c) return null;
+  const read = (await storedStrategies([c.id])).get(c.id);
+  const facts = read && read !== "thin" ? [read.headline, ...(read.whereTheyPlay ?? [])].filter(Boolean).join("\n- ") : "";
+  return { name: c.name, facts };
+}
+
+/** The issue as plain text, footnote markers kept, for the so-what writer. */
+function digest(d: Pick<AiIssue, "bottomLine" | "signals" | "regulation" | "outlook">): string {
+  const o = d.outlook;
+  return [
+    "BOTTOM LINE", ...d.bottomLine.map((b) => `- ${b.title}: ${b.text}`),
+    "SIGNALS", ...d.signals.map((x) => `- [${x.stream}; ${x.stage.replace(/_/g, " ")}; ${x.horizon}] ${x.signal} So what: ${x.soWhat}${x.actionNote ? ` Action: ${x.actionNote}` : ""}`),
+    "REGULATION", ...d.regulation.map((x) => `- ${x.jurisdiction}: ${x.item} Status: ${x.status}`),
+    "OUTLOOK", ...[o.upgraded, o.unchanged, o.downgraded, ...o.watchNext].filter(Boolean).map((x) => `- ${x!.text}`),
+  ].join("\n");
+}
+
+/** "So what for us": the box that opens the issue. One small call over the finished issue, so its footnotes are the issue's own. */
+async function writeSoWhat(d: Pick<AiIssue, "bottomLine" | "signals" | "regulation" | "outlook">, footnotes: NonNullable<AiIssue["footnotes"]>, log: (m: string) => void): Promise<SoWhat | null> {
+  const us = await ownCarrier();
+  if (!us || !d.signals.length) return null;
+  const r = await claudeJson({ label: "ai briefing so-what", tool: "record_so_what", schema: SO_WHAT_SCHEMA, model: MODEL(), maxTokens: 6000, timeoutMs: 180_000, system: SO_WHAT_SYSTEM, user: `OUR CARRIER: ${us.name}\nPUBLIC FACTS ABOUT ${us.name} (from public filings and its own website):\n- ${us.facts || "A regional New England health insurer."}\n\nISSUE\n${digest(d)}` });
+  const p = z.object({ lead: z.string().min(20), points: z.array(z.object({ who: z.string().min(2), text: z.string().min(20) })).min(2) }).safeParse(r?.data);
+  if (!p.success) { log("[ai briefing] the so-what box didn't come back; publishing without it"); return null; }
+  const known = new Set(footnotes.map((f) => f.n));
+  const clean = (t: string) => t.replace(/\s*\[\[(\d+)\]\]/g, (m, n: string) => (known.has(Number(n)) ? `[[${n}]]` : "")).replace(/\s*\[S\d+\]/g, "").trim();
+  return { for: us.name, lead: clean(p.data.lead), points: p.data.points.slice(0, 4).map((x) => ({ who: x.who.trim(), text: clean(x.text) })) };
+}
+
+/** Give the latest issue its so-what box if it was written before the box existed (or the box failed that day). */
+export async function maybeAddSoWhat(log: (m: string) => void): Promise<void> {
+  const row = await db.aiBriefing.findFirst({ orderBy: { month: "desc" } });
+  const p = row ? Issue.safeParse(row.data) : null;
+  if (!row || !p?.success || p.data.soWhat || isPartial(row.data)) return;
+  const soWhat = await writeSoWhat(p.data, ((row.data as Partial<AiIssue>).footnotes ?? []), log);
+  if (!soWhat) return;
+  const fresh = await db.aiBriefing.findUnique({ where: { month: row.month } }); // a rewrite may have landed meanwhile
+  if (!fresh || fresh.generatedAt.getTime() !== row.generatedAt.getTime()) return;
+  await db.aiBriefing.update({ where: { month: row.month }, data: { data: { ...(fresh.data as Record<string, unknown>), soWhat } } });
+  log(`[ai briefing] added the so-what box to ${monthLabel(row.month)}: ${soWhat.points.length} points`);
 }
 
 let building = 0, lastCheck = 0, podChecked = false;
@@ -287,6 +362,7 @@ export async function maybeBuildAiBriefing(log: (m: string) => void): Promise<vo
   if (!podChecked) { podChecked = true; if (process.env.NOTION_TOKEN) { const rows = await podcastInsights(new Date(Date.now() - WINDOW_DAYS * 864e5), log); log(`[ai briefing] podcast log check: ${rows.length} claims readable from the last ${WINDOW_DAYS} days`); } else log("[ai briefing] podcast log check: no NOTION_TOKEN set"); }
   if (!process.env.ANTHROPIC_API_KEY || isBuildingBriefing() || Date.now() - lastCheck < 3600e3) return;
   lastCheck = Date.now();
+  try { await maybeAddSoWhat(log); } catch (e) { log(`[ai briefing] so-what box failed: ${e instanceof Error ? e.message : e}`); }
   const month = monthKey();
   const [have, last, stories] = await Promise.all([db.aiBriefing.findUnique({ where: { month }, select: { month: true, data: true, generatedAt: true } }), db.aiBriefing.findFirst({ orderBy: { generatedAt: "desc" }, select: { generatedAt: true } }), db.aiNews.count({ where: { relevant: true } })]);
   // An issue published without its second half (regulation, models, ideas) is finished later from the kept research.

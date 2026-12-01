@@ -16,10 +16,10 @@ const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./,
 function Badge({ a }: { a: Sig["action"] }) { return <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${ACTION[a]}`}>{a}</span>; }
 function Src({ url, name }: { url: string; name?: string | null }) { return <a href={url} target="_blank" rel="noreferrer" title={url} className="whitespace-nowrap text-xs text-stone-500 underline decoration-stone-300 hover:text-stone-900">{(name || host(url)).slice(0, 40)}</a>; }
 /** Text with its footnotes: each [[n]] marker becomes a small raised number linking to the source list at the foot of the page. */
-function T({ t }: { t?: string | null }) {
+function T({ t, dark }: { t?: string | null; dark?: boolean }) {
   if (!t) return null;
   const parts = t.split(/(\[\[\d+\]\])/);
-  return <>{parts.map((x, i) => { const m = /^\[\[(\d+)\]\]$/.exec(x); return m ? <sup key={i} className="ml-0.5"><a href={`#fn-${m[1]}`} className="rounded px-0.5 text-[10px] font-medium text-stone-500 no-underline hover:bg-accent-soft hover:text-ink">{m[1]}</a></sup> : <span key={i}>{x}</span>; })}</>;
+  return <>{parts.map((x, i) => { const m = /^\[\[(\d+)\]\]$/.exec(x); return m ? <sup key={i} className="ml-0.5"><a href={`#fn-${m[1]}`} className={`rounded px-0.5 text-[10px] font-medium no-underline hover:bg-accent-soft hover:text-ink ${dark ? "text-stone-300" : "text-stone-500"}`}>{m[1]}</a></sup> : <span key={i}>{x}</span>; })}</>;
 }
 /** The links a statement rests on, as small source chips after it (issues written before footnotes). */
 function Cites({ urls, refs }: { urls?: string[]; refs?: Record<string, string> }) {
@@ -67,6 +67,23 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
           {admin && month === months[0]?.month && <RebuildBriefing has writing={writing} />}
         </div>
       </div>
+
+      {/* So what: the memo-style top of the issue */}
+      {d.soWhat && d.soWhat.points.length > 0 && (
+        <section className="rounded-xl bg-ink p-6 text-white md:p-7">
+          <p className="text-xs font-semibold uppercase tracking-wide text-accent">So what for {d.soWhat.for || "us"}</p>
+          <p className="mt-2 max-w-4xl text-lg font-semibold leading-snug md:text-xl"><T t={d.soWhat.lead} dark /></p>
+          <dl className="mt-5 grid gap-x-8 gap-y-4 md:grid-cols-2">
+            {d.soWhat.points.map((x, i) => (
+              <div key={i} className="border-t border-white/15 pt-3">
+                <dt className="text-sm font-semibold text-accent">{x.who}</dt>
+                <dd className="mt-1 text-sm leading-relaxed text-stone-200"><T t={x.text} dark /></dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-5 text-xs text-stone-400">Reasoned from this issue and public facts about {d.soWhat.for || "the company"}. The agent knows nothing about internal plans or current practice.</p>
+        </section>
+      )}
 
       {/* Bottom line */}
       {d.bottomLine.length > 0 && (
