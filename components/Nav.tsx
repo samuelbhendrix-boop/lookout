@@ -96,6 +96,7 @@ export function Nav({ workspaceId, workspace, workspaceIcon, workspaces, email, 
           <div className="ml-auto flex items-center gap-4 text-sm">
             {!reader && <form action="/search" role="search" className="hidden lg:block"><input name="q" aria-label="Search" placeholder="Search" className="w-36 rounded-md border border-white/15 bg-white/10 px-2.5 py-1 text-sm text-white placeholder:text-stone-400 focus:w-56 focus:bg-white/15 focus:outline-none" /></form>}
             {!reader && <Link href="/ask" className="text-stone-300 hover:text-white">Ask</Link>}
+            <button type="button" onClick={() => window.print()} title="Print this page, or save it as a PDF" className="hidden text-stone-300 hover:text-white lg:inline">Print</button>
             {!reader && <Link href="/settings" className={section?.id === "settings" ? "font-semibold text-white" : "text-stone-300 hover:text-white"}>Settings</Link>}
             {workspaces.length > 1 ? (
               <select aria-label="Switch workspace" className="hidden max-w-40 truncate rounded bg-transparent text-stone-300 outline-none hover:text-white sm:block" value={workspaceId} onChange={(e) => switchTo(e.target.value)}>
