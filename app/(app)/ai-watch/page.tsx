@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { getSession, hasRole } from "@/lib/auth";
-import { JURISDICTIONS, STAGES, aiBriefing, isBuildingBriefing, monthLabel, type AiIssue } from "@/lib/aibriefing";
+import { JURISDICTIONS, STAGES, aiBriefing, isBuildingBriefing, linkName, monthLabel, type AiIssue } from "@/lib/aibriefing";
 import { RebuildBriefing } from "@/components/RebuildBriefing";
 import { CopyText } from "@/components/CopyText";
 
@@ -14,7 +14,12 @@ const STREAM: Record<Sig["stream"], string> = { competitor: "Competitor", regula
 const STATE: Record<(typeof JURISDICTIONS)[number], string> = { MA: "Massachusetts", NH: "New Hampshire", RI: "Rhode Island", ME: "Maine", Federal: "Federal and national" };
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "source"; } };
 function Badge({ a }: { a: Sig["action"] }) { return <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${ACTION[a]}`}>{a}</span>; }
-function Src({ url, name }: { url: string; name?: string | null }) { return <a href={url} target="_blank" rel="noreferrer" className="whitespace-nowrap text-xs text-stone-500 underline decoration-stone-300 hover:text-stone-900">{(name || host(url)).slice(0, 40)}</a>; }
+function Src({ url, name }: { url: string; name?: string | null }) { return <a href={url} target="_blank" rel="noreferrer" title={url} className="whitespace-nowrap text-xs text-stone-500 underline decoration-stone-300 hover:text-stone-900">{(name || host(url)).slice(0, 40)}</a>; }
+/** The links a statement rests on, shown as small numbered-free source chips after it. */
+function Cites({ urls, refs }: { urls?: string[]; refs?: Record<string, string> }) {
+  if (!urls?.length) return null;
+  return <span className="ml-1 inline-flex flex-wrap gap-x-1.5 align-baseline">{urls.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" title={u} className="whitespace-nowrap rounded bg-stone-100 px-1.5 py-0.5 text-[11px] font-normal text-stone-600 hover:bg-stone-200 hover:text-stone-900">{linkName(refs, u).slice(0, 32)}</a>)}</span>;
+}
 function H({ children, sub }: { children: React.ReactNode; sub?: React.ReactNode }) { return <div><h2 className="text-lg font-semibold tracking-tight">{children}</h2>{sub && <p className="text-sm text-stone-500">{sub}</p>}</div>; }
 
 /** The monthly AI briefing: what changed in AI outside the company that should change what a commercial team does. */
@@ -63,7 +68,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
             <div key={i} className="card p-5">
               <div className="mb-2 flex h-7 w-7 items-center justify-center rounded-full bg-accent text-sm font-semibold text-ink">{i + 1}</div>
               <h2 className="font-semibold leading-snug">{b.title}</h2>
-              <p className="mt-1.5 text-sm leading-relaxed text-stone-700">{b.text}</p>
+              <p className="mt-1.5 text-sm leading-relaxed text-stone-700">{b.text}<Cites urls={b.sourceUrls} refs={d.refs} /></p>
             </div>
           ))}
         </section>
@@ -108,7 +113,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
               {signals.map((x) => (
                 <tr key={x.id} id={x.id} className="scroll-mt-4 align-top target:bg-accent-soft">
                   <td className="px-4 py-3 text-xs font-medium text-stone-600">{STREAM[x.stream]}</td>
-                  <td className="w-[34%] px-4 py-3"><div>{x.signal}</div><div className="mt-1 flex flex-wrap gap-x-2 text-xs text-stone-500">{x.date && <span>{x.date}</span>}<Src url={x.sourceUrl} name={x.sourceName} /></div></td>
+                  <td className="w-[34%] px-4 py-3"><div>{x.signal}</div><div className="mt-1 flex flex-wrap gap-x-2 text-xs text-stone-500">{x.date && <span>{x.date}</span>}<Src url={x.sourceUrl} name={x.sourceName || linkName(d.refs, x.sourceUrl)} /></div></td>
                   <td className="w-[34%] px-4 py-3 text-stone-700">{x.soWhat}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-stone-600">{x.horizon === "now" ? "Now" : x.horizon}</td>
                   <td className="px-4 py-3"><Badge a={x.action} />{x.actionNote && <div className="mt-1 text-xs text-stone-600">{x.actionNote}</div>}</td>
@@ -135,7 +140,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
                   {rows.map((r, i) => (
                     <div key={i} className="text-sm">
                       <div>{r.item}</div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600"><span className="rounded bg-stone-100 px-1.5 py-0.5 font-medium">{r.status}</span>{r.effective && <span>Key date: {r.effective}</span>}{r.touches && <span>Touches: {r.touches}</span>}<Src url={r.sourceUrl} name={r.sourceName} /></div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600"><span className="rounded bg-stone-100 px-1.5 py-0.5 font-medium">{r.status}</span>{r.effective && <span>Key date: {r.effective}</span>}{r.touches && <span>Touches: {r.touches}</span>}<Src url={r.sourceUrl} name={r.sourceName || linkName(d.refs, r.sourceUrl)} /></div>
                     </div>
                   ))}
                   {!rows.length && <p className="text-sm text-stone-400">Nothing sourced this month. That means the research found no page to cite, not that there are no rules.</p>}
@@ -148,12 +153,12 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
 
       {/* Models */}
       {!d.partial && <section className="space-y-3">
-        <H sub={d.modelNote ?? undefined}>Which model for which job, in Copilot</H>
+        <H sub={d.modelNote ? <>{d.modelNote}<Cites urls={d.modelNoteSources} refs={d.refs} /></> : undefined}>Which model for which job, in Copilot</H>
         {d.modelGuide.length > 0 && (
           <div className="card overflow-x-auto">
             <table data-static className="w-full min-w-[640px] text-sm">
               <thead><tr className="border-b border-stone-200 text-left text-xs text-stone-500"><th className="px-4 py-2.5 font-medium">Job</th><th className="px-4 py-2.5 font-medium">Pick</th><th className="px-4 py-2.5 font-medium">Why</th></tr></thead>
-              <tbody className="divide-y divide-stone-100">{d.modelGuide.map((g, i) => <tr key={i} className="align-top"><td className="px-4 py-3">{g.job}</td><td className="whitespace-nowrap px-4 py-3 font-semibold">{g.pick}</td><td className="px-4 py-3 text-stone-700">{g.why}</td></tr>)}</tbody>
+              <tbody className="divide-y divide-stone-100">{d.modelGuide.map((g, i) => <tr key={i} className="align-top"><td className="px-4 py-3">{g.job}</td><td className="whitespace-nowrap px-4 py-3 font-semibold">{g.pick}</td><td className="px-4 py-3 text-stone-700">{g.why}<Cites urls={g.sourceUrls} refs={d.refs} /></td></tr>)}</tbody>
             </table>
           </div>
         )}
@@ -164,7 +169,7 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
               <thead><tr className="border-b border-stone-200 text-left text-xs text-stone-500"><th className="px-4 py-2.5 font-medium">Capability · benchmark</th>{models.map((m) => <th key={m} className="px-3 py-2.5 text-right font-medium">{m}</th>)}<th className="px-4 py-2.5 font-medium">As of</th><th className="px-4 py-2.5 font-medium">Source</th></tr></thead>
               <tbody className="divide-y divide-stone-100">
                 {d.benchmarks.map((b, i) => (
-                  <tr key={i}><td className="px-4 py-3">{b.capability} · <span className="text-stone-600">{b.benchmark}</span></td>{models.map((m) => <td key={m} className="px-3 py-3 text-right">{b.scores.find((x) => x.model === m)?.score ?? <span className="text-stone-300">—</span>}</td>)}<td className="whitespace-nowrap px-4 py-3 text-xs text-stone-600">{b.asOf ?? ""}</td><td className="px-4 py-3"><Src url={b.sourceUrl} name={b.sourceName} /></td></tr>
+                  <tr key={i}><td className="px-4 py-3">{b.capability} · <span className="text-stone-600">{b.benchmark}</span></td>{models.map((m) => <td key={m} className="px-3 py-3 text-right">{b.scores.find((x) => x.model === m)?.score ?? <span className="text-stone-300">—</span>}</td>)}<td className="whitespace-nowrap px-4 py-3 text-xs text-stone-600">{b.asOf ?? ""}</td><td className="px-4 py-3"><Src url={b.sourceUrl} name={b.sourceName || linkName(d.refs, b.sourceUrl)} /></td></tr>
                 ))}
               </tbody>
             </table>
@@ -182,9 +187,24 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
               <div key={i} className="card flex flex-col gap-2 p-5">
                 <div className="flex flex-wrap items-center gap-2 text-xs"><span className="rounded bg-accent-soft px-2 py-0.5 font-medium text-ink">{x.role}</span><span className="text-stone-500">{x.effort[0].toUpperCase() + x.effort.slice(1)} effort</span></div>
                 <h3 className="font-semibold leading-snug">{x.title}</h3>
-                <p className="text-sm text-stone-700">{x.what}</p>
+                <p className="text-sm text-stone-700">{x.what}<Cites urls={x.sourceUrls} refs={d.refs} /></p>
                 <div className="rounded-md bg-stone-50 p-3"><div className="mb-1 flex items-center justify-between text-xs font-semibold text-stone-500">Starter prompt<CopyText text={x.prompt} /></div><p className="whitespace-pre-wrap text-sm text-stone-800">{x.prompt}</p></div>
                 {x.caution && <p className="text-xs text-stone-500">Caution: {x.caution}</p>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Builders */}
+      {d.builders.length > 0 && (
+        <section className="space-y-3">
+          <H sub="From the AI podcasts tracked this month. These are what people said, including predictions and opinions, not established facts.">What the builders are saying</H>
+          <div className="card divide-y divide-stone-100">
+            {d.builders.map((b, i) => (
+              <div key={i} className="p-4 text-sm">
+                <p className="text-stone-800">{b.point}</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-500">{b.kind && <span className="rounded bg-stone-100 px-1.5 py-0.5 font-medium text-stone-700">{b.kind}</span>}{b.speaker && <span>{b.speaker}</span>}<a href={b.link} target="_blank" rel="noreferrer" className="underline decoration-stone-300 hover:text-stone-900">{[b.show, b.episode].filter(Boolean).join(": ").slice(0, 90) || linkName(d.refs, b.link)}</a></div>
               </div>
             ))}
           </div>
@@ -195,12 +215,12 @@ export default async function AiBriefingPage({ searchParams }: { searchParams: P
       <section className="space-y-3">
         <H sub="How the picture moved this month, not just what happened.">What changed in the outlook</H>
         <div className="grid gap-4 md:grid-cols-2">
-          {([["Upgraded", d.outlook.upgraded], ["Unchanged", d.outlook.unchanged], ["Downgraded", d.outlook.downgraded]] as const).filter(([, t]) => t).map(([k, t]) => <div key={k} className="card p-5"><h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">{k}</h3><p className="mt-1.5 text-sm text-stone-700">{t}</p></div>)}
-          {d.outlook.watchNext.length > 0 && <div className="card p-5"><h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">Watch next month</h3><ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm text-stone-700">{d.outlook.watchNext.map((w, i) => <li key={i}>{w}</li>)}</ul></div>}
+          {([["Upgraded", d.outlook.upgraded], ["Unchanged", d.outlook.unchanged], ["Downgraded", d.outlook.downgraded]] as const).filter(([, t]) => t?.text).map(([k, t]) => <div key={k} className="card p-5"><h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">{k}</h3><p className="mt-1.5 text-sm text-stone-700">{t!.text}<Cites urls={t!.sourceUrls} refs={d.refs} /></p></div>)}
+          {d.outlook.watchNext.length > 0 && <div className="card p-5"><h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">Watch next month</h3><ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm text-stone-700">{d.outlook.watchNext.map((w, i) => <li key={i}>{w.text}<Cites urls={w.sourceUrls} refs={d.refs} /></li>)}</ul></div>}
         </div>
       </section>
 
-      <p className="border-t border-stone-200 pt-4 text-xs text-stone-500">How this is built: the site screens AI news every few hours; once a month an agent ({cur.model}) researches {d.coverage.length ? d.coverage.join(", ").toLowerCase() : "each topic"} on the web, read {d.sources} pages, and writes this issue. Any signal, rule or benchmark whose link didn&apos;t come from a real search result or the news feed is removed before publishing{d.dropped ? ` (${d.dropped} removed this month)` : ""}. It knows nothing about internal plans or pilots. <Link href="/ai-watch/feed" className="underline">See all AI signals</Link>.</p>
+      <p className="border-t border-stone-200 pt-4 text-xs text-stone-500">How this is built: the site screens AI news every few hours; once a month an agent ({cur.model}) researches {d.coverage.length ? d.coverage.join(", ").toLowerCase() : "each topic"} on the web, read {d.sources} pages{d.podcasts ? ` and ${d.podcasts} logged podcast claims` : ""}, and writes this issue. Each statement shows the pages it rests on. Any link that didn&apos;t come from a real search result, the news feed or the podcast log is removed before publishing, along with any signal, rule or benchmark that rested on it{d.dropped ? ` (${d.dropped} removed this month)` : ""}. It knows nothing about internal plans or pilots. <Link href="/ai-watch/feed" className="underline">See all AI signals</Link>.</p>
     </div>
   );
 }
