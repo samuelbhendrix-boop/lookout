@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "AI signals" };
 
 const TONE: Record<string, string> = {
-  "Payers using AI": "bg-sky-50 text-sky-800", "Prior auth & claims": "bg-amber-50 text-amber-800", "Regulation & policy": "bg-violet-50 text-violet-800",
+  "Payers using AI": "bg-sky-50 text-sky-800", "Product, sales & underwriting": "bg-emerald-50 text-emerald-800", "Prior auth & claims": "bg-amber-50 text-amber-800", "Regulation & policy": "bg-violet-50 text-violet-800",
   "Providers & care delivery": "bg-teal-50 text-teal-800", "Vendors & deals": "bg-stone-100 text-stone-700", "Frontier labs & platforms": "bg-rose-50 text-rose-800",
 };
 const day = (d: Date | null) => (d ? d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");

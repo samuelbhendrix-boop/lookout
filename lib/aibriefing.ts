@@ -106,6 +106,7 @@ Rules:
 - A signal is one concrete development. Its "soWhat" must be an implication for a regional commercial carrier, never a restatement. If you cannot say what a reader would do differently, leave the item out.
 - Be selective: most items reviewed should not clear the filter. Skip consumer AI launches, funding rounds without a payer customer, and benchmark news.
 - Place each signal on the one value-chain stage it bears on most. It is fine for stages to have no signals.
+- The readers do not run utilization management, prior authorization or claims. Include a signal on those stages only when it has a consequence for the commercial team (a rule that applies to the insured products they sell, a question employers or brokers will ask, a competitor's exposure a seller can use, a cost that reaches pricing), and make the "soWhat" state that consequence. Otherwise leave it out. Give first place to signals about product and plan design, sales and quoting, underwriting and pricing, account management and member service.
 - Regulation: Massachusetts, New Hampshire, Rhode Island and Maine first, then a short federal and national list.
 - You know nothing about our internal plans, pilots, policies or current practices. Never state or imply what our company does today (for example, do not say our denials get human review); say what the team should check or prepare instead. Write the outlook as beliefs a regional commercial carrier would reasonably hold, and say what evidence moved them.
 - Plain, specific English. No hype, no filler.`;
