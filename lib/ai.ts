@@ -110,6 +110,7 @@ export async function claudeResearch(opts: { system: string; user: string; label
         if (b.type === "web_fetch_tool_result" && b.content && !Array.isArray(b.content)) { const f = b.content as { type?: string; url?: string; content?: { title?: string } }; if (f.type === "web_fetch_result" && f.url && !sources.has(f.url)) sources.set(f.url, f.content?.title ?? ""); }
         if (b.type === "web_search_tool_result" && Array.isArray(b.content)) for (const r of b.content as Array<{ type?: string; url?: string; title?: string }>) if (r.type === "web_search_result" && r.url && !sources.has(r.url)) sources.set(r.url, r.title ?? "");
       }
+      if (body.stop_reason === "max_tokens") console.error(`[ai] ${opts.label}: research ran out of space, notes are cut short`);
       if (body.stop_reason !== "pause_turn") break;
       messages.push({ role: "assistant", content: body.content });
     }

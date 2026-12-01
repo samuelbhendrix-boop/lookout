@@ -35,7 +35,7 @@ const Read = z.object({
   notFound: z.string().nullish(),
 });
 /** Bumped when the way reads are made changes enough that old ones should be redone. 2: documents are opened in full, not read from search snippets. */
-const READ_VERSION = 2;
+const READ_VERSION = 3;
 export type InvestorRead = z.infer<typeof Read> & { v?: number; listed: boolean; parent: string; ticker: string | null; generatedAt: string; model: string; searches: number; dropped: number };
 
 const SCHEMA = {
@@ -79,23 +79,27 @@ Find and read, in this order:
 2. The most recent investor day or investor conference presentation, if there is one from the last 12 months.
 3. The most recent Form 10-K: the business description, the risk factors and management's discussion. If a Form 10-Q has been filed since, check it for anything new.
 
-From them, write notes on:
-A. AI and automation: results the company says it has already achieved (with numbers), plans and targets (with dates), money or people committed, named tools, vendors and partners, and where in the business it is used (claims, prior authorization, service, sales, coding, clinical).
-B. AI risks and legal or regulatory matters it discloses, especially in the 10-K risk factors and legal proceedings.
-C. How its commercial business (employer and individual) is doing: membership, medical cost trend or loss ratio, pricing stance and guidance.
+From them, write notes in this order. Write section A before anything else, straight from the earnings release, so it is never lost:
+A. How its commercial business (employer and individual) is doing: membership and how it changed, medical cost trend or medical loss ratio, pricing stance, and guidance. Give the figures for the latest quarter with the period. Five to eight notes.
+B. AI and automation: results the company says it has already achieved (with numbers), plans and targets (with dates), money or people committed, named tools, vendors and partners, and where in the business it is used (claims, prior authorization, service, sales, coding, clinical). At most twelve notes.
+C. AI risks and legal or regulatory matters it discloses, especially in the 10-K risk factors and legal proceedings. At most five notes.
+
+Keep each note to one or two sentences and do not comment between searches: your space is limited and unfinished notes are lost.
 
 Start by listing the documents you actually read, each with its date. Then the notes, each ending with the link to the page it came from.`
     : `Company: ${comp.name}${comp.website ? ` (${comp.website})` : ""}, a US health insurer that is not publicly traded, so it holds no earnings calls and files no Form 10-K. Today is ${today}.
 
 Find and read what it publishes instead: its most recent annual report or community report, its financial results announcement if it makes one, and its own announcements and executive interviews from the last 12 months.
 
-From them, write notes on:
-A. AI and automation: results it says it has achieved, plans, partners and vendors, and where in the business it is used.
-B. Any AI-related legal or regulatory matter involving it.
-C. How its commercial business is doing: membership, financial results, pricing stance.
+From them, write notes in this order:
+A. How its commercial business is doing: membership, financial results, pricing stance. Write this section first.
+B. AI and automation: results it says it has achieved, plans, partners and vendors, and where in the business it is used.
+C. Any AI-related legal or regulatory matter involving it.
+
+Keep each note to one or two sentences and do not comment between searches.
 
 Start by listing the documents you actually read, each with its date. Then the notes, each ending with the link to the page it came from. If it has said little or nothing about AI, say exactly that.`;
-  const r = await claudeResearch({ label: `investor research ${comp.name}`, system: RESEARCH_SYSTEM, user, maxUses: L ? 6 : 4, fetch: L ? 4 : 2, fetchTokens: 30_000, maxTokens: 7000, model: MODEL(), timeoutMs: 420_000 });
+  const r = await claudeResearch({ label: `investor research ${comp.name}`, system: RESEARCH_SYSTEM, user, maxUses: L ? 6 : 4, fetch: L ? 4 : 2, fetchTokens: 30_000, maxTokens: 14000, model: MODEL(), timeoutMs: 420_000 });
   const save = (stats: Cached) => { const data = { carrier: "_cache", carrierName: "_cache", network: "investor", url: "", status: "cache", stats: JSON.parse(JSON.stringify(stats)), processedAt: new Date() }; return db.rateFile.upsert({ where: { id: idFor(competitorId) }, create: { id: idFor(competitorId), ...data }, update: data }); };
   const prev = (await storedInvestor([competitorId])).get(competitorId) ?? null;
   if (!r || r.text.length < 200) { await save({ r: prev ?? undefined, failedAt: new Date().toISOString() }); log(`[investor] ${comp.name}: research didn't come back`); return prev; }
