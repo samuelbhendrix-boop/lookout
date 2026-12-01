@@ -8,6 +8,12 @@ import { sectorOf } from "./employers";
  * Accounts in play: employer health plans renewing soon, ranked by evidence that the account is winnable. Evidence
  * comes from the employer's own Form 5500 history (premium per person, claims vs premium, broker changes) and from
  * what its carrier just did (rate filings, network changes). Every reason is shown; nothing is a prediction.
+ *
+ * Weights were checked in December 2026 against what the filings show happened next (3,761 insured plan-years, 2023→2024
+ * and 2024→2025; about 10% changed carrier in a year). Held up: claims at 92%+ of premium (8.8% changed vs 4.3%, p=0.006)
+ * and a premium-per-person rise of 10%+ (8.6% vs 3.5%, p=0.06, small sample). Did not: a new broker (9.3% vs 10.3%) and
+ * claims at 70% or less (5.3% vs 4.3%), now weight 0. Wrong sign: accounts that switched the year before switched again
+ * more often (16.5% vs 9.2%, p=0.004), now +1 instead of -2. Two transitions is thin; rerun when more years are loaded.
  */
 export type Reason = { label: string; detail: string; weight: number };
 export type InPlay = {
@@ -56,7 +62,7 @@ export function nextAnniversary(d: Date, from = new Date()) {
 }
 
 /** The medical carrier: most premium, then most people. */
-const mainCarrier = (v: YearView) => [...v.carriers.entries()].sort((a, b) => b[1].premium - a[1].premium || b[1].persons - a[1].persons)[0]?.[0] ?? null;
+export const mainCarrier = (v: YearView) => [...v.carriers.entries()].sort((a, b) => b[1].premium - a[1].premium || b[1].persons - a[1].persons)[0]?.[0] ?? null;
 
 /** Per plan (EIN + plan number): one view per plan year with major-medical contracts rolled up. */
 const HISTORY_TTL = 15 * 60_000;
@@ -74,7 +80,7 @@ async function planHistories(state: string | null) {
   const all = await historyCache.value;
   return state ? new Map([...all].filter(([, v]) => v.meta.state === state)) : all;
 }
-async function loadPlanHistories() {
+export async function loadPlanHistories() {
   const plans = await db.employerPlan.findMany({
     where: { planYearBegin: { gte: new Date("2021-01-01") } },
     select: { id: true, ein: true, planNum: true, sponsor: true, city: true, state: true, naics: true, participants: true, planYearBegin: true, funding: true },
@@ -189,15 +195,15 @@ export async function accountsInPlay(workspaceId: string, f: { state?: string; d
     }
     const lr = c1.claimsPremium > 0 ? c1.claims / c1.claimsPremium : null;
     if (lr != null && lr > 0.2 && lr < 2) {
-      if (lr >= 0.92) reasons.push({ label: `Claims ${Math.round(lr * 100)}% of premium`, detail: `${carrier} paid out nearly all it collected in ${cur.year}; expect it to push a large renewal increase.`, weight: 2 });
-      else if (lr <= 0.7) reasons.push({ label: `Claims only ${Math.round(lr * 100)}% of premium`, detail: `The group ran well in ${cur.year} — it is likely overpaying and can be undercut profitably.`, weight: 2 });
+      if (lr >= 0.92) reasons.push({ label: `Claims ${Math.round(lr * 100)}% of premium`, detail: `${carrier} paid out nearly all it collected in ${cur.year}; expect it to push a large renewal increase. In past filings such groups changed carrier about twice as often (9% vs 4%).`, weight: 2 });
+      else if (lr <= 0.7) reasons.push({ label: `Claims only ${Math.round(lr * 100)}% of premium`, detail: `The group ran well in ${cur.year} — it is likely overpaying. In past filings such groups changed carrier no more often than others (5% vs 4%), so this doesn't raise the score.`, weight: 0 });
     }
     // New only if it matches no broker in any earlier year (a firm that reappears, or was renamed and back, isn't new).
     const earlier = new Set(years.slice(0, -1).flatMap((y) => [...y.brokers]));
     if (prev && prev.brokers.size && cur.brokers.size && ![...cur.brokers].some((b) => [...earlier].some((a) => sameBroker(a, b))))
-      reasons.push({ label: "New broker", detail: `Broker of record changed in ${cur.year}: ${[...prev.brokers].map(nice).join(", ")} → ${[...cur.brokers].map(nice).join(", ")}. New brokers usually re-market the account.`, weight: 2 });
+      reasons.push({ label: "New broker", detail: `Broker of record changed in ${cur.year}: ${[...prev.brokers].map(nice).join(", ")} → ${[...cur.brokers].map(nice).join(", ")}. In past filings a new broker was not followed by more carrier changes (9% vs 10%), so this doesn't raise the score.`, weight: 0 });
     const tenure = (() => { let n = 1; for (let i = years.length - 2; i >= 0 && years[i].year === years[i + 1].year - 1 && mainCarrier(years[i]) === carrier; i--) n++; return n; })();
-    if (prev && mainCarrier(prev) && mainCarrier(prev) !== carrier) reasons.push({ label: "Switched last year", detail: `Moved from ${mainCarrier(prev)} to ${carrier} in ${cur.year}; unlikely to move again so soon.`, weight: -2 });
+    if (prev && mainCarrier(prev) && mainCarrier(prev) !== carrier) reasons.push({ label: "Switched last year", detail: `Moved from ${mainCarrier(prev)} to ${carrier} in ${cur.year}. In past filings, accounts that had just moved moved again more often than others (17% vs 9%).`, weight: 1 });
     else if (tenure >= 3 && years.length >= 3) reasons.push({ label: `${tenure}+ years with carrier`, detail: `Same carrier in every filing since ${cur.year - tenure + 1}. Sticky — but not marketed recently either.`, weight: 0 });
     // Premium filings don't apply to self-funded accounts; a narrower network does.
     reasons.push(...carrierReasons(carrier, meta.state).filter((r) => !aso || r.label.startsWith("Lost")));

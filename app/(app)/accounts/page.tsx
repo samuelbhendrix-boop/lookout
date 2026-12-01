@@ -36,6 +36,11 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
           Employer groups coming up for renewal, ranked by evidence the account can be won: what the employer&apos;s own filings show (premium per person,
           claims against premium, a new broker) and what its carrier just did (rate increases, lost hospitals). Every reason is listed — hover for the numbers.
         </p>
+        <p className="max-w-3xl text-xs text-stone-500">
+          Tested against what happened next in 3,761 insured plan-years of filings (2023 to 2025): about 1 in 10 accounts changes carrier in a year. Accounts whose claims ran at 92% or more of premium
+          changed about twice as often, and so did accounts that had just switched. A new broker and a low claims ratio made no measurable difference, so they are shown but no longer raise the score.
+          Two years of outcomes is a thin test; treat the ranking as a lead list, not a forecast.
+        </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
