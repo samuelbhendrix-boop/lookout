@@ -17,7 +17,7 @@ export const GROUPS: Array<{ id: string; label: string; links: NavLink[] }> = [
       { href: "/hospitals", label: "Hospitals" },
     ],
   },
-  { id: "reports", label: "Reports", links: [{ href: "/explore", label: "Data explorer" }, { href: "/reports/launches", label: "Product launches" }, { href: "/reports/filings", label: "State filings (SERFF)" }, { href: "/reports/pack", label: "Monthly pack" }] },
+  { id: "reports", label: "Reports", links: [{ href: "/explore", label: "Data explorer" }, { href: "/reports/launches", label: "Product launches" }, { href: "/reports/filings", label: "State filings (SERFF)" }, { href: "/reports/pack", label: "Monthly pack" }, { href: "/reports/operating-model", label: "Operating model" }] },
   { id: "sales", label: "Sales", links: [{ href: "/accounts", label: "In play", children: [{ href: "/accounts", label: "Renewing accounts" }, { href: "/accounts/brokers", label: "Broker league table" }, { href: "/accounts/score", label: "How the score works" }] }, { href: "/accounts/flows", label: "Wins and losses" }, { href: "/employers", label: "Employers" }] },
   {
     id: "settings", label: "Settings", links: [
