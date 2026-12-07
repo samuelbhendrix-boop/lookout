@@ -27,6 +27,31 @@ type Toc = { reporting_structure?: Array<{ in_network_files?: Array<{ location: 
 const filesOf = (toc: Toc) => (toc.reporting_structure ?? []).flatMap((s) => s.in_network_files ?? []);
 
 const MGB = { carrier: "mgb", carrierName: "Mass General Brigham Health Plan" };
+
+/**
+ * MGB's own "current index" address redirects to a dated file. When the carrier leaves that redirect pointing at a
+ * month it has since removed (seen Dec 2026: it pointed at October, only November existed), look for the dated index
+ * directly on the same public host, newest month first.
+ */
+const MGB_BASE = "https://massgeneralbrighamhealthplan.org/pricetransparency/MRF/Base";
+const MGB_DATED = "https://awhpmrfeptprod-hqfydsghh6gzcpae.z01.azurefd.net/pricetransparency/MRF/Base/TOC";
+export function mgbIndexCandidates(now = new Date()): string[] {
+  const out: string[] = [];
+  for (let back = 0; back < 4; back++) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1));
+    out.push(`${MGB_DATED}/${d.toISOString().slice(0, 7)}-01_AHP_index.json`);
+  }
+  return out;
+}
+async function mgbToc(): Promise<Toc> {
+  try { return await json<Toc>(MGB_BASE); }
+  catch (first) {
+    for (const url of mgbIndexCandidates()) {
+      try { return await json<Toc>(url); } catch { /* try the month before */ }
+    }
+    throw first;
+  }
+}
 const HP = { carrier: "harvard_pilgrim", carrierName: "Harvard Pilgrim Health Care" };
 const TUFTS = { carrier: "tufts", carrierName: "Tufts Health Plan" };
 const FALLON = { carrier: "fallon", carrierName: "Fallon Health" };
@@ -39,7 +64,7 @@ export const RATE_SOURCES: RateSource[] = [
     id: "mgb",
     label: MGB.carrierName,
     async discover() {
-      const toc = await json<Toc>("https://massgeneralbrighamhealthplan.org/pricetransparency/MRF/Base");
+      const toc = await mgbToc();
       const files: Found[] = [];
       const skipped: Discovered["skipped"] = [];
       for (const f of new Map(filesOf(toc).map((x) => [x.location, x])).values()) {

@@ -568,3 +568,12 @@ describe("delta storage", () => {
     expect([...m.entries()].sort()).toEqual(net.map((x) => [x.tin, x.median]).sort());
   });
 });
+
+import { mgbIndexCandidates } from "@/lib/marketdata/mrf/files";
+describe("MGB dated index fallback", () => {
+  it("tries the current month first, then the three before it", () => {
+    const c = mgbIndexCandidates(new Date("2026-12-07T12:00:00Z"));
+    expect(c.map((u) => u.slice(-25))).toEqual(["2026-12-01_AHP_index.json", "2026-11-01_AHP_index.json", "2026-10-01_AHP_index.json", "2026-09-01_AHP_index.json"]);
+    expect(mgbIndexCandidates(new Date("2027-01-31T23:00:00Z"))[1]).toContain("2026-12-01_AHP_index.json");
+  });
+});
