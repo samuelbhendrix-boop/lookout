@@ -10,6 +10,7 @@
  *       tic <carrier> <network words…> <url>
  *       toc <carrier> <url>
  */
+import { fetchAsset } from "./ghrelease";
 const UA = { "User-Agent": "Mozilla/5.0 (compatible; PayersightBot; +https://github.com/samuelbhendrix-boop/lookout)" };
 const REPO = process.env.GITHUB_REPOSITORY ?? "samuelbhendrix-boop/lookout";
 export const MANUAL_RELEASE_URL = `https://github.com/${REPO}/releases/tag/manual-mrf`;
@@ -28,14 +29,16 @@ export async function manualFiles(): Promise<ManualFiles> {
   if (res.status === 401) res = await fetch(api, { headers: base, signal: AbortSignal.timeout(30_000) });
   if (res.status === 404) return out;
   if (!res.ok) throw new Error(`GitHub releases API: HTTP ${res.status}`);
-  const rel = (await res.json()) as { assets: Array<{ name: string; browser_download_url: string }> };
+  const raw = (await res.json()) as { assets: Array<{ name: string; url: string; browser_download_url: string }> };
+  // With a token, use each file's API address: the plain download address stops working once the repo is private.
+  const rel = { assets: raw.assets.map((x) => ({ name: x.name, browser_download_url: process.env.GITHUB_TOKEN ? x.url : x.browser_download_url })) };
   for (const a of rel.assets) {
     let m: RegExpExecArray | null;
     if ((m = /^hpt__([a-z0-9.-]+)__(.+)$/i.exec(a.name))) out.hpt.push({ domain: m[1].toLowerCase(), url: a.browser_download_url, name: a.name });
     else if ((m = /^tic__([a-z0-9_-]+)__(.+?)\.(json(\.gz)?|zip)$/i.exec(a.name))) out.tic.push({ carrier: m[1].toLowerCase(), network: m[2].replace(/[_-]+/g, " "), url: a.browser_download_url });
     else if ((m = /^toc__([a-z0-9_-]+)\.json(\.gz)?$/i.exec(a.name))) out.toc.push({ carrier: m[1].toLowerCase(), url: a.browser_download_url });
     else if (a.name === "links.txt") {
-      const text = await (await fetch(a.browser_download_url, { headers: UA })).text();
+      const text = await (await fetchAsset(a.browser_download_url)).text();
       for (const line of text.split("\n")) {
         const p = line.trim().split(/\s+/);
         const url = p.at(-1) ?? "";

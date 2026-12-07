@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { classifyByRules } from "@/lib/classify";
 import { dedupeKey, matchCompetitor, normalizeUrl } from "@/lib/match";
 import { ruleMatches } from "@/lib/alerts";
@@ -575,5 +575,34 @@ describe("MGB dated index fallback", () => {
     const c = mgbIndexCandidates(new Date("2026-12-07T12:00:00Z"));
     expect(c.map((u) => u.slice(-25))).toEqual(["2026-12-01_AHP_index.json", "2026-11-01_AHP_index.json", "2026-10-01_AHP_index.json", "2026-09-01_AHP_index.json"]);
     expect(mgbIndexCandidates(new Date("2027-01-31T23:00:00Z"))[1]).toContain("2026-12-01_AHP_index.json");
+  });
+});
+
+import { findRelease, fetchAsset } from "@/lib/marketdata/ghrelease";
+describe("release downloads with a token (private repo)", () => {
+  const real = globalThis.fetch;
+  afterEach(() => { globalThis.fetch = real; delete process.env.GITHUB_TOKEN; });
+  it("finds the release through the API and hands out API asset addresses", async () => {
+    process.env.GITHUB_TOKEN = "t0ken";
+    const calls: Array<{ url: string; auth?: string; accept?: string }> = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      const h = (init?.headers ?? {}) as Record<string, string>;
+      calls.push({ url: String(url), auth: h.authorization, accept: h.accept });
+      if (String(url).includes("/releases/tags/")) return new Response(JSON.stringify({ tag_name: "x", html_url: "https://github.com/o/r/releases/tag/x", assets: [{ name: "key.gz", url: "https://api.github.com/repos/samuelbhendrix-boop/lookout/releases/assets/7", size: 3, updated_at: "2026-12-07T08:00:00Z" }] }), { status: 200 });
+      return new Response("abc", { status: 200 });
+    }) as typeof fetch;
+    const rel = await findRelease("mrf", "key.gz");
+    expect(rel?.assets[0].browser_download_url).toBe("https://api.github.com/repos/samuelbhendrix-boop/lookout/releases/assets/7");
+    expect(rel?.version).toMatch(/@2026-12-07T08:00:00Z$/);
+    expect(calls[0].auth).toBe("Bearer t0ken");
+    await fetchAsset(rel!.assets[0].browser_download_url);
+    expect(calls.at(-1)).toMatchObject({ auth: "Bearer t0ken", accept: "application/octet-stream" });
+  });
+  it("sends no token to a plain download address", async () => {
+    process.env.GITHUB_TOKEN = "t0ken";
+    let seen: Record<string, string> = {};
+    globalThis.fetch = (async (_u: string, init?: RequestInit) => { seen = (init?.headers ?? {}) as Record<string, string>; return new Response("x"); }) as typeof fetch;
+    await fetchAsset("https://github.com/samuelbhendrix-boop/lookout/releases/download/mrf-2026-12/manifest.json");
+    expect(seen.authorization).toBeUndefined();
   });
 });

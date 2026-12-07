@@ -3,13 +3,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Prisma } from "@prisma/client";
 import { db } from "../db";
-import { findRelease, type Release } from "./ghrelease";
+import { fetchAsset, findRelease, type Release } from "./ghrelease";
 
 /**
  * Loads the monthly MRF extract's market summary (built for free in GitHub Actions by .github/workflows/mrf-extract.yml)
  * from the newest "mrf-YYYY-MM" release: what every carrier pays New England providers for each of ~2,500 services.
  */
-const UA = { "User-Agent": "Mozilla/5.0 (compatible; PayersightBot; +https://github.com/samuelbhendrix-boop/lookout)" };
 export const MRF_REPO = "samuelbhendrix-boop/lookout";
 
 export async function latestExtract(): Promise<Release | null> {
@@ -24,9 +23,9 @@ export async function importMrfExtract(): Promise<number> {
   const prev = await extractInfo();
   if (prev?.version === rel.version) { const n = await db.marketCodeRate.count({ where: { month } }); if (n) return n; }
   const asset = (n: string) => rel.assets.find((a) => a.name === n)!.browser_download_url;
-  const manifest = (await (await fetch(asset("manifest.json"), { headers: UA })).json()) as { sources: Array<{ carrier: string; carrierName: string }>; failed: Array<{ carrierName?: string; network?: string; error?: string }> };
+  const manifest = (await (await fetchAsset(asset("manifest.json"))).json()) as { sources: Array<{ carrier: string; carrierName: string }>; failed: Array<{ carrierName?: string; network?: string; error?: string }> };
   const names = new Map(manifest.sources.map((s) => [s.carrier, s.carrierName]));
-  const res = await fetch(asset("summary-code-rates.csv.gz"), { headers: UA, signal: AbortSignal.timeout(20 * 60_000) });
+  const res = await fetchAsset(asset("summary-code-rates.csv.gz"), { signal: AbortSignal.timeout(20 * 60_000) });
   if (!res.ok || !res.body) throw new Error(`summary download: HTTP ${res.status}`);
   // The summary is small (a few MB): read it whole and gunzip as many times as it is gzipped. Some downloads arrive
   // already decompressed (the CDN can apply Content-Encoding), some gzipped once; checking the magic bytes handles both.
