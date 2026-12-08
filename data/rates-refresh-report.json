@@ -1,51 +1,51 @@
 {
-  "ranAt": "2026-12-05T18:42:20.435Z",
+  "ranAt": "2026-12-08T07:23:14.382Z",
   "counts": {
-    "refreshed": 28,
-    "current": 0,
-    "stale": 3,
-    "failed": 3
+    "refreshed": 2,
+    "current": 24,
+    "stale": 7,
+    "failed": 1
   },
   "results": [
     {
       "file": "cigna-localplus.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 1.72 GB → 24058 rows in 2 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "cigna-maine-hmo.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.01 GB → 5248 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "cigna-national-oap.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 1.60 GB → 27678 rows in 2 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "cigna-national-ppo.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 1.59 GB → 27796 rows in 2 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "cigna-new-england-gppo.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.05 GB → 23541 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "cigna-pathwell-oap.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 1.60 GB → 27678 rows in 2 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "cigna-rhode-island-gppo.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.00 GB → 6260 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "aetna-pl-sk-tr25.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 1.69 GB → 47841 rows in 2 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "aetna-pl-wg-tr25.json.gz",
@@ -54,53 +54,53 @@
     },
     {
       "file": "uhc-options-ppo.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 15.44 GB → 26542 rows in 14 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "anthem_ct-07b0.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.38 GB → 7210 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "anthem_ct-07d0.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.38 GB → 4925 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "anthem_ct-07h0.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.38 GB → 7204 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "anthem_ct-07t0.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.29 GB → 3202 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "anthem_me-25b0.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.57 GB → 5965 rows in 1 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "anthem_me-25e0.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.44 GB → 5936 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "anthem_me-25h0.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.44 GB → 5958 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "anthem_nh-35a0.json.gz",
-      "status": "failed",
-      "detail": "HTTP 403 for https://anthembcbsin.mrf.bcbs.com/2026-12_271_35A0_in-network-rates_8_of_11.json.gz; kept previous snapshot"
+      "status": "refreshed",
+      "detail": "2026-11 → 2026-12: 0.51 GB → 5462 rows in 1 min"
     },
     {
       "file": "anthem_nh-35b0.json.gz",
-      "status": "failed",
-      "detail": "HTTP 403 for https://empirebcbs.mrf.bcbs.com/2026-12_271_35B0_in-network-rates_6_of_6.json.gz; kept previous snapshot"
+      "status": "refreshed",
+      "detail": "2026-11 → 2026-12: 0.42 GB → 5223 rows in 0 min"
     },
     {
       "file": "anthem_nh-35e0.json.gz",
@@ -109,8 +109,8 @@
     },
     {
       "file": "anthem_nh-35i0.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.42 GB → 5279 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "anthem_nh-35t0.json.gz",
@@ -119,8 +119,8 @@
     },
     {
       "file": "anthem_nh-35u0.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.36 GB → 2360 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "bcbsma-23c0.json.gz",
@@ -129,53 +129,53 @@
     },
     {
       "file": "bcbsri-55a0.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.04 GB → 8489 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "bcbsri-55d0.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.04 GB → 8489 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "bcbsri-55h0.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.04 GB → 8454 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "bcbsri-55k0.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.04 GB → 7964 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "bcbsvt-63b0.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.02 GB → 4127 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "bcbsvt-63g0.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.02 GB → 3994 rows in 0 min"
+      "status": "current",
+      "detail": "already 2026-12"
     },
     {
       "file": "bcbsma-blue-care-elect.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.20 GB → 6889 rows in 0 min"
+      "status": "stale",
+      "detail": "not listed in the carrier's current index; kept previous snapshot"
     },
     {
       "file": "bcbsma-blue-high-performance.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.14 GB → 5521 rows in 0 min"
+      "status": "stale",
+      "detail": "not listed in the carrier's current index; kept previous snapshot"
     },
     {
       "file": "bcbsma-nemc.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.21 GB → 6900 rows in 0 min"
+      "status": "stale",
+      "detail": "not listed in the carrier's current index; kept previous snapshot"
     },
     {
       "file": "bcbsma-par-providers.json.gz",
-      "status": "refreshed",
-      "detail": "2026-11 → 2026-12: 0.21 GB → 6827 rows in 0 min"
+      "status": "stale",
+      "detail": "not listed in the carrier's current index; kept previous snapshot"
     }
   ]
 }
